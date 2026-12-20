@@ -21,6 +21,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { countWords, parseStory } from "./story-format";
 
 export interface Chapter {
   title: string;
@@ -43,57 +44,12 @@ export interface Story {
 
 const DIR = path.join(process.cwd(), "content", "stories");
 
-const countWords = (s: string) => (s.match(/[\p{L}\p{N}]+/gu) || []).length;
-const list = (v?: string) =>
-  (v || "")
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
-
 function parse(slug: string, raw: string): Story {
-  const text = raw.replace(/\r\n?/g, "\n");
-  const meta: Record<string, string> = {};
-  let body = text;
-  const fm = text.match(/^---\n([\s\S]*?)\n---\n?/);
-  if (fm) {
-    body = text.slice(fm[0].length);
-    for (const line of fm[1].split("\n")) {
-      const m = line.match(/^([\w-]+)\s*:\s*(.*)$/);
-      if (m) meta[m[1].toLowerCase()] = m[2].trim();
-    }
-  }
-
-  const chapters: Chapter[] = [];
-  let cur: Chapter | null = null;
-  for (const block of body.split(/\n\s*\n/)) {
-    const b = block.trim();
-    if (!b) continue;
-    const h = b.match(/^#{1,3}\s+(.+)$/);
-    if (h && !b.includes("\n")) {
-      cur = { title: h[1].trim(), paras: [], words: 0 };
-      chapters.push(cur);
-      continue;
-    }
-    if (!cur) {
-      cur = { title: "", paras: [], words: 0 };
-      chapters.push(cur);
-    }
-    const p = b.replace(/\s*\n\s*/g, " ");
-    cur.paras.push(p);
-    cur.words += countWords(p);
-  }
-
-  return {
-    slug,
-    title: meta.title || slug,
-    lead: meta.lead || "",
-    cover: meta.cover || undefined,
-    characters: list(meta.characters),
-    places: list(meta.places),
-    order: Number(meta.order) || 999,
-    chapters: chapters.filter((c) => c.paras.length),
-    words: chapters.reduce((n, c) => n + c.words, 0),
-  };
+  const d = parseStory(slug, raw);
+  const chapters = d.chapters
+    .filter((c) => c.paras.length)
+    .map((c) => ({ ...c, words: c.paras.reduce((n, p) => n + countWords(p), 0) }));
+  return { ...d, order: d.order || 999, chapters, words: chapters.reduce((n, c) => n + c.words, 0) };
 }
 
 let cache: Story[] | null = null;

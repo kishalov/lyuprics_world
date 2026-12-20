@@ -38,6 +38,8 @@ import {
 } from "@/data/encyclopedia-schema";
 import { Logo, SectionIcon } from "@/components/site/Icons";
 import RichText from "@/components/encyclopedia/RichText";
+import { shrinkImage, toBase64 } from "./image-utils";
+import StoriesEditor, { type StoriesApi } from "./StoriesEditor";
 
 /** Место карты: name — с путём («Питучий лес › Зеркальный пруд»), short — само место */
 export type Place = { id: string; name: string; short: string; url: string };
@@ -85,35 +87,6 @@ function retarget(entries: Entry[], from: RefKey, to: RefKey | null, name: strin
 const referrers = (entries: Entry[], key: RefKey, except?: string) =>
   entries.filter((x) => x.id !== except && (mentions(x.text, key) || x.where?.includes(key)));
 
-/** Уменьшает картинку до 1600 px по большей стороне и пережимает в WebP (или JPEG, если браузер не умеет WebP) */
-async function shrinkImage(file: File): Promise<{ blob: Blob; ext: string }> {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(bmp.width * k));
-  c.height = Math.max(1, Math.round(bmp.height * k));
-  const ctx = c.getContext("2d")!;
-  ctx.drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close();
-  const encode = (type: string, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, type, q));
-  const webp = await encode("image/webp", 0.86);
-  if (webp && webp.type === "image/webp") return { blob: webp, ext: "webp" };
-  ctx.globalCompositeOperation = "destination-over";
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, c.width, c.height);
-  const jpg = await encode("image/jpeg", 0.88);
-  if (!jpg) throw new Error("Не получилось обработать картинку");
-  return { blob: jpg, ext: "jpg" };
-}
-
-const toBase64 = (blob: Blob) =>
-  new Promise<string>((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result).split(",")[1] || "");
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(blob);
-  });
-
 /* ===================================================================== */
 
 export default function Editor({ places }: { places: Place[] }) {
@@ -141,7 +114,14 @@ export default function Editor({ places }: { places: Place[] }) {
   const [toast, setToast] = useState<Toast | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
 
-  const dirty = JSON.stringify(data) !== savedJson;
+  /** Вкладка: энциклопедия или рассказы */
+  const [tab, setTab] = useState<"encyclopedia" | "stories">("encyclopedia");
+  const stories = useRef<StoriesApi>(null);
+  const [storiesDirty, setStoriesDirty] = useState(false);
+  const [storiesSaving, setStoriesSaving] = useState(false);
+
+  const encDirty = JSON.stringify(data) !== savedJson;
+  const dirty = encDirty || storiesDirty;
   /** цели ссылок в описаниях: карточки, разделы, места карты, страницы */
   const refs: Refs = buildRefs(
     data,
@@ -224,13 +204,16 @@ export default function Editor({ places }: { places: Place[] }) {
   };
   const saveRef = useRef(save);
   saveRef.current = save;
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
 
   // Ctrl+S — сохранить; уход со страницы с несохранёнными правками — переспросить
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        saveRef.current();
+        if (tabRef.current === "stories") stories.current?.save();
+        else saveRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -464,11 +447,25 @@ export default function Editor({ places }: { places: Place[] }) {
         <span className={"ed-mode " + mode} title={mode === "github" ? "Сохранение коммитом в репозиторий" : "Сохранение в файлы проекта"}>
           {mode === "github" ? "GitHub" : "на компьютере"}
         </span>
+        <nav className="ed-tabs" aria-label="Что редактируем">
+          <button className={tab === "encyclopedia" ? "on" : ""} onClick={() => setTab("encyclopedia")}>
+            Энциклопедия{encDirty && <i className="ed-dot" />}
+          </button>
+          <button className={tab === "stories" ? "on" : ""} onClick={() => setTab("stories")}>
+            Рассказы{storiesDirty && <i className="ed-dot" />}
+          </button>
+        </nav>
         <span className="ed-spacer" />
-        {dirty && <span className="ed-dirty">есть несохранённые правки</span>}
-        <button className="ed-btn primary" onClick={save} disabled={!dirty || saving} title="Ctrl+S">
-          {saving ? "Сохраняю…" : "Сохранить"}
-        </button>
+        {(tab === "stories" ? storiesDirty : encDirty) && <span className="ed-dirty">есть несохранённые правки</span>}
+        {tab === "stories" ? (
+          <button className="ed-btn primary" onClick={() => stories.current?.save()} disabled={!storiesDirty || storiesSaving} title="Ctrl+S">
+            {storiesSaving ? "Сохраняю…" : "Сохранить"}
+          </button>
+        ) : (
+          <button className="ed-btn primary" onClick={save} disabled={!encDirty || saving} title="Ctrl+S">
+            {saving ? "Сохраняю…" : "Сохранить"}
+          </button>
+        )}
         {needPassword && (
           <button className="ed-btn ghost" onClick={logOut}>
             Выйти
@@ -476,7 +473,20 @@ export default function Editor({ places }: { places: Place[] }) {
         )}
       </header>
 
-      <div className="ed-body">
+      <StoriesEditor
+        ref={stories}
+        active={tab === "stories"}
+        mode={mode}
+        imageBase={imageBase}
+        entries={data.entries}
+        sections={data.sections}
+        places={places}
+        say={say}
+        onDirty={setStoriesDirty}
+        onSaving={setStoriesSaving}
+      />
+
+      <div className="ed-body" hidden={tab !== "encyclopedia"}>
         {/* ---------- список разделов ---------- */}
         <aside className="ed-side">
           <div className="ed-side-title">Разделы</div>
