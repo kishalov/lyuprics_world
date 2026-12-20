@@ -1,4 +1,4 @@
-import { normalizeData, validateData } from "@/data/encyclopedia-schema";
+import { entryImages, normalizeData, validateData } from "@/data/encyclopedia-schema";
 import { editorMode, isAuthorized, sameOriginJson } from "@/lib/editor/auth";
 import { Conflict, loadData, saveData, type NewImage } from "@/lib/editor/storage";
 import { IMAGE_NAME_RE as NAME_RE, MAX_IMAGE, isImage } from "@/lib/editor/images";
@@ -39,7 +39,7 @@ export async function PUT(req: Request) {
   if (errors.length) return fail(errors.join("\n"));
 
   // новые картинки: только те, на которые ссылаются карточки
-  const used = new Set(data.entries.map((e) => e.image).filter(Boolean));
+  const used = new Set(data.entries.flatMap(entryImages));
   const images: NewImage[] = [];
   for (const raw of Array.isArray(body.images) ? body.images : []) {
     const { name, base64 } = (raw || {}) as { name?: unknown; base64?: unknown };

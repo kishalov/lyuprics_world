@@ -37,7 +37,9 @@ export default function RichText({
   return (
     <>
       {parseBlocks(text).map((b, i) =>
-        b.t === "note" ? (
+        b.t === "quote" ? (
+          <Quote key={i} text={inline(b.text)} author={b.author ? inline(b.author) : null} image={b.author ? speakerImage(b.author, refs) : undefined} />
+        ) : b.t === "note" ? (
           <aside key={i} className="note">
             {b.title && <b>{b.title}</b>}
             {inline(b.text)}
@@ -47,5 +49,29 @@ export default function RichText({
         ),
       )}
     </>
+  );
+}
+
+/** Картинка того, кто говорит: первая ссылка на карточку в подписи цитаты */
+function speakerImage(author: string, refs: Refs): string | undefined {
+  for (const x of parseInline(author)) if (x.t === "link" && x.ref.startsWith("card:") && refs[x.ref]?.image) return refs[x.ref].image;
+  return undefined;
+}
+
+/** Цитата — как реплика в комиксе: облачко с хвостиком к тому, кто говорит */
+function Quote({ text, author, image }: { text: React.ReactNode; author: React.ReactNode | null; image?: string }) {
+  return (
+    <figure className={"quote" + (author ? " has-author" : "")}>
+      <blockquote className="bubble">{text}</blockquote>
+      {author && (
+        <figcaption>
+          {image && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="quote-ava" src={image} alt="" loading="lazy" />
+          )}
+          <span>{author}</span>
+        </figcaption>
+      )}
+    </figure>
   );
 }

@@ -87,7 +87,18 @@ export interface Entry {
   map?: string;
   /** где живёт / растёт / встречается — места на карте и другие карточки */
   where?: WhereRef[];
+  /** галерея внизу карточки; пустая — не показывается */
+  gallery?: GalleryImage[];
 }
+
+export interface GalleryImage {
+  src: string;
+  caption?: string;
+}
+
+/** Все картинки карточки: главная и галерея */
+export const entryImages = (e: Pick<Entry, "image" | "gallery">): string[] =>
+  [e.image, ...(e.gallery || []).map((g) => g.src)].filter((x): x is string => !!x);
 
 export interface EncyclopediaData {
   sections: Section[];
@@ -118,6 +129,7 @@ export function validateData(d: EncyclopediaData): string[] {
     if (ids.has(e.id)) errors.push(`Две карточки с адресом «${e.id}»`);
     if (!secIds.has(e.section)) errors.push(`Карточка «${label}»: нет раздела «${e.section}»`);
     if (e.image && !IMAGE_RE.test(e.image)) errors.push(`Карточка «${label}»: странный путь к картинке`);
+    if ((e.gallery || []).some((g) => !IMAGE_RE.test(g.src))) errors.push(`Карточка «${label}»: странный путь к картинке в галерее`);
     ids.add(e.id);
   }
   return errors;
@@ -155,6 +167,14 @@ export function normalizeData(input: unknown): EncyclopediaData {
     if (map) out.map = map;
     const where = [...new Set((Array.isArray(e.where) ? e.where : []).map(str).filter((w) => WHERE_RE.test(w)))];
     if (where.length) out.where = where;
+    const gallery = (Array.isArray(e.gallery) ? e.gallery : []).flatMap((g): GalleryImage[] => {
+      const o = (typeof g === "string" ? { src: g } : g || {}) as Record<string, unknown>;
+      const src = str(o.src);
+      if (!src) return [];
+      const caption = str(o.caption).replace(/\s*\n\s*/g, " ");
+      return [caption ? { src, caption } : { src }];
+    });
+    if (gallery.length) out.gallery = gallery;
     return out;
   });
   return { sections, entries };
@@ -190,7 +210,7 @@ export const splitRef = (key: RefKey) => {
 };
 
 /** Куда ведут ссылки: название, адрес и тип каждой цели */
-export type Refs = Record<RefKey, { name: string; url: string; kind: LinkKind; hint?: string }>;
+export type Refs = Record<RefKey, { name: string; url: string; kind: LinkKind; hint?: string; image?: string }>;
 
 /** Все цели ссылок. places — места карты (их знает только сайт, не этот файл) */
 export function buildRefs(d: EncyclopediaData, places: { id: string; name: string; url: string; hint?: string }[] = []): Refs {
@@ -198,7 +218,7 @@ export function buildRefs(d: EncyclopediaData, places: { id: string; name: strin
   for (const s of d.sections) refs[refKey("section", s.id)] = { kind: "section", name: s.name || "Без названия", url: `/encyclopedia/${s.id}` };
   for (const e of d.entries) {
     const sec = d.sections.find((s) => s.id === e.section);
-    refs[refKey("card", e.id)] = { kind: "card", name: e.name || "Без названия", url: `/encyclopedia/${e.section}#${e.id}`, hint: sec?.name };
+    refs[refKey("card", e.id)] = { kind: "card", name: e.name || "Без названия", url: `/encyclopedia/${e.section}#${e.id}`, hint: sec?.name, ...(e.image ? { image: e.image } : {}) };
   }
   for (const p of places) refs[refKey("map", p.id)] = { kind: "map", name: p.name, url: p.url, hint: p.hint };
   for (const [id, pg] of Object.entries(PAGES)) refs[refKey("page", id)] = { kind: "page", ...pg };
@@ -216,7 +236,7 @@ export function linkMarkup(key: RefKey, label?: string): string {
 }
 
 export type Inline = { t: "text"; s: string } | { t: "link"; ref: RefKey; label?: string };
-export type Block = { t: "p"; text: string } | { t: "note"; title?: string; text: string };
+export type Block = { t: "p"; text: string } | { t: "note"; title?: string; text: string } | { t: "quote"; text: string; author?: string };
 
 /** Текст абзаца → куски текста и ссылки */
 export function parseInline(s: string): Inline[] {
@@ -238,6 +258,14 @@ export function parseBlocks(text: string): Block[] {
     .map((b) => b.trim())
     .filter(Boolean)
     .map((b): Block => {
+      if (b.startsWith(">>")) {
+        // цитата: строки «>> …», последняя «>> — Кто сказал»
+        const lines = b.split("\n").map((l) => l.replace(/^\s*>>?\s?/, ""));
+        const last = lines[lines.length - 1].trim();
+        const by = lines.length > 1 ? last.match(/^[—–-]\s*(.+)$/) : null;
+        const text = (by ? lines.slice(0, -1) : lines).join("\n").trim();
+        return by ? { t: "quote", text, author: by[1].trim() } : { t: "quote", text };
+      }
       if (!b.startsWith(">")) return { t: "p", text: b };
       const body = b
         .split("\n")
@@ -256,6 +284,10 @@ const blockPlain = (b: Block, nameOf: NameOf) => {
   const inner = parseInline(b.text)
     .map((x) => (x.t === "text" ? x.s : x.label || nameOf(x.ref) || splitRef(x.ref).id))
     .join("");
+  if (b.t === "quote") {
+    const by = b.author ? parseInline(b.author).map((x) => (x.t === "text" ? x.s : x.label || nameOf(x.ref) || splitRef(x.ref).id)).join("") : "";
+    return `«${inner}»${by ? ` — ${by}` : ""}`;
+  }
   return b.t === "note" && b.title ? `${b.title}: ${inner}` : inner;
 };
 

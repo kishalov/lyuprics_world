@@ -12,6 +12,7 @@ import {
   ICONS,
   PALETTE,
   buildRefs,
+  entryImages,
   firstParagraph,
   linkProblems,
   mentions,
@@ -29,6 +30,7 @@ import {
   type ColorKey,
   type EncyclopediaData,
   type Entry,
+  type GalleryImage,
   type IconKey,
   type Section,
 } from "@/data/encyclopedia-schema";
@@ -182,7 +184,7 @@ export default function Editor({ places }: { places: Place[] }) {
     const errs = [...validateData(data), ...linkProblems(data, new Set(places.map((p) => p.id)))];
     setProblems(errs);
     if (errs.length) return say("err", "Не сохранено: поправьте отмеченное вверху.");
-    const used = new Set(data.entries.map((e) => fileOf(e.image)).filter(Boolean));
+    const used = new Set(data.entries.flatMap(entryImages).map(fileOf));
     const images = Object.entries(pending)
       .filter(([name, p]) => p.base64 && used.has(name))
       .map(([name, p]) => ({ name, base64: p.base64! }));
@@ -393,6 +395,36 @@ export default function Editor({ places }: { places: Place[] }) {
       say("err", "Не получилось загрузить картинку: " + (err as Error).message);
     }
   };
+  /** Картинки в галерею карточки — в конец, по порядку имён файлов */
+  const addGallery = async (e: Entry, files: File[]) => {
+    const list = files.filter((f) => f.type.startsWith("image/")).sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }));
+    if (!list.length) return say("err", "Это не картинки.");
+    const added: GalleryImage[] = [];
+    try {
+      for (const f of list) {
+        const { blob, ext } = await shrinkImage(f);
+        const name = `${slugify(e.id) || "kartinka"}-g-${rand()}.${ext}`;
+        const base64 = await toBase64(blob);
+        setPending((p) => ({ ...p, [name]: { base64, url: URL.createObjectURL(blob) } }));
+        added.push({ src: `/encyclopedia/${name}` });
+      }
+    } catch (err) {
+      say("err", "Не получилось загрузить картинку: " + (err as Error).message);
+    }
+    if (added.length)
+      setData((d) => ({ ...d, entries: d.entries.map((x) => (x.id === e.id ? { ...x, gallery: [...(x.gallery || []), ...added] } : x)) }));
+  };
+  const setGallery = (e: Entry, gallery: GalleryImage[]) =>
+    setData((d) => ({
+      ...d,
+      entries: d.entries.map((x) => {
+        if (x.id !== e.id) return x;
+        const next: Entry = { ...x, gallery };
+        if (!gallery.length) delete next.gallery;
+        return next;
+      }),
+    }));
+
   const removeImage = (e: Entry) => {
     const next = { ...e };
     delete next.image;
@@ -764,6 +796,9 @@ export default function Editor({ places }: { places: Place[] }) {
           onField={(key, v) => setField(editing, key, v)}
           onImage={(f) => setImage(editing, f)}
           onRemoveImage={() => removeImage(editing)}
+          imgSrc={imgSrc}
+          onGalleryAdd={(files) => addGallery(editing, files)}
+          onGallery={(g) => setGallery(editing, g)}
           onDelete={() => deleteEntry(editing)}
         />
       )}
@@ -841,6 +876,9 @@ function EntryDialog(props: {
   onField: (key: "kind" | "fact" | "map", value: string) => void;
   onImage: (f: File) => void;
   onRemoveImage: () => void;
+  imgSrc: (image?: string) => string | undefined;
+  onGalleryAdd: (files: File[]) => void;
+  onGallery: (gallery: GalleryImage[]) => void;
   onDelete: () => void;
 }) {
   const { entry: e, sections, places, src } = props;
@@ -917,6 +955,7 @@ function EntryDialog(props: {
             self={refKey("card", e.id)}
             onChange={(text) => props.onPatch({ text })}
             notes
+            quotes
             minHeight={220}
             placeholder="Кто это, где живёт, чем знаменит…"
             preview={(text) =>
@@ -936,7 +975,8 @@ function EntryDialog(props: {
             hint={
               <>
                 Пустая строка — новый абзац. Ссылка: выделите слово или фразу и нажмите «Ссылка» (или Ctrl+K); нажатие на готовую ссылку — поправить или убрать
-                её. Примечание — абзац в жёлтой рамке; «Заголовок: текст» в начале примечания делает заголовок.
+                её. Примечание — абзац в жёлтой рамке; «Заголовок: текст» в начале примечания делает заголовок. Цитата — реплика в облачке с картинкой того, кто
+                говорит; курсор внутри цитаты и «Цитата» — поправить её.
               </>
             }
           />
@@ -948,6 +988,7 @@ function EntryDialog(props: {
             label={sec?.whereLabel || DEFAULT_WHERE_LABEL}
             onChange={(where) => props.onPatch({ where })}
           />
+          <GalleryField images={e.gallery || []} srcOf={props.imgSrc} onAdd={props.onGalleryAdd} onChange={props.onGallery} />
           <div className="ed-grid2">
             <label className="ed-field">
               <span>Раздел</span>
@@ -994,6 +1035,108 @@ function EntryDialog(props: {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ---------- галерея внизу карточки ---------- */
+function GalleryField(props: { images: GalleryImage[]; srcOf: (image?: string) => string | undefined; onAdd: (files: File[]) => void; onChange: (g: GalleryImage[]) => void }) {
+  const { images } = props;
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const [dragI, setDragI] = useState<number | null>(null);
+  const set = (i: number, patch: Partial<GalleryImage>) =>
+    props.onChange(
+      images.map((g, k) => {
+        if (k !== i) return g;
+        const n = { ...g, ...patch };
+        if (!n.caption) delete n.caption;
+        return n;
+      }),
+    );
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= images.length || from === to) return;
+    const a = images.slice();
+    const [x] = a.splice(from, 1);
+    a.splice(to, 0, x);
+    props.onChange(a);
+  };
+  return (
+    <div className="ed-field">
+      <span>Галерея {images.length > 0 && <i className="ed-count">{images.length}</i>}</span>
+      <div
+        className={"ed-gallery" + (over ? " over" : "")}
+        onDragOver={(ev) => {
+          if (dragI !== null || !ev.dataTransfer.types.includes("Files")) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          setOver(true);
+        }}
+        onDragLeave={(ev) => !ev.currentTarget.contains(ev.relatedTarget as Node) && setOver(false)}
+        onDrop={(ev) => {
+          if (dragI !== null) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          setOver(false);
+          const f = Array.from(ev.dataTransfer.files);
+          if (f.length) props.onAdd(f);
+        }}
+      >
+        {images.map((g, i) => (
+          <div
+            key={g.src}
+            className={"ed-gal-item" + (dragI === i ? " dragging" : "")}
+            draggable
+            onDragStart={(ev) => {
+              ev.dataTransfer.effectAllowed = "move";
+              ev.dataTransfer.setData("text/plain", String(i));
+              setDragI(i);
+            }}
+            onDragOver={(ev) => dragI !== null && ev.preventDefault()}
+            onDrop={(ev) => {
+              if (dragI === null) return;
+              ev.preventDefault();
+              ev.stopPropagation();
+              move(dragI, i);
+              setDragI(null);
+            }}
+            onDragEnd={() => setDragI(null)}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={props.srcOf(g.src)} alt="" draggable={false} />
+            <input value={g.caption || ""} placeholder="Подпись (можно без неё)" onChange={(ev) => set(i, { caption: ev.target.value })} />
+            <span className="ed-gal-bar">
+              <button type="button" aria-label="Раньше" disabled={i === 0} onClick={() => move(i, i - 1)}>
+                ◀
+              </button>
+              <button type="button" aria-label="Позже" disabled={i === images.length - 1} onClick={() => move(i, i + 1)}>
+                ▶
+              </button>
+              <span className="ed-spacer" />
+              <button type="button" className="ed-gal-x" aria-label="Убрать картинку" onClick={() => props.onChange(images.filter((_, k) => k !== i))}>
+                ×
+              </button>
+            </span>
+          </div>
+        ))}
+        <button type="button" className="ed-gal-add" onClick={() => input.current?.click()}>
+          <b>+</b>
+          <span>{over ? "Отпустите картинки" : images.length ? "Ещё картинки" : "Добавить картинки — или перетащить сюда"}</span>
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(ev) => {
+            const f = Array.from(ev.target.files || []);
+            ev.target.value = "";
+            if (f.length) props.onAdd(f);
+          }}
+        />
+      </div>
+      <small>Слайдер в самом низу карточки. Пустая галерея на сайте не показывается. Порядок — перетаскиванием или стрелками.</small>
     </div>
   );
 }

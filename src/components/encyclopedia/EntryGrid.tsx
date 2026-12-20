@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { firstParagraph, type Entry, type IconKey, type Refs } from "@/data/encyclopedia-schema";
 import { SectionIcon } from "@/components/site/Icons";
 import RichText from "./RichText";
+import Gallery from "./Gallery";
 
 import type { HereGroup, LinkRef } from "@/lib/where";
 
@@ -166,6 +167,7 @@ export default function EntryGrid({
                   Показать на карте →
                 </Link>
               )}
+              {open.gallery && open.gallery.length > 0 && <Gallery images={open.gallery} title={open.name} />}
             </div>
           </article>
         )}
