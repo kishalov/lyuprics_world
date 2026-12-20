@@ -181,3 +181,38 @@
   .ed-head .brand { font-size: 22px; }
   .ed-dirty { display: none; }
 }
+
+/* вкладки «Энциклопедия / Рассказы» */
+.ed-body[hidden] { display: none; }
+.ed-tabs { display: flex; gap: 4px; padding: 3px; background: #f1ebdc; border: 2px solid var(--ink); border-radius: 999px; }
+.ed-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px 5px; cursor: pointer; font-family: var(--hand); font-size: 18px; line-height: 1.1; color: var(--ink2); background: none; border: 0; border-radius: 999px; }
+.ed-tabs button:hover { color: var(--ink); }
+.ed-tabs button.on { color: var(--ink); background: var(--card); box-shadow: 0 0 0 2px var(--ink); }
+.ed-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); border: 1.5px solid var(--ink); }
+.ed-sec .ed-dot { margin-right: 6px; vertical-align: 2px; }
+
+/* рассказы */
+.ed-body-one { grid-template-columns: 1fr; max-width: 640px; }
+.ed-story-btn { flex-direction: column; align-items: stretch; gap: 2px; }
+.ed-story-btn span { white-space: normal; overflow: visible; }
+.ed-side-note { margin: 10px 4px 0; font-size: 12.5px; }
+.ed-tight { margin: -6px 0 0; }
+.ed-story-cover { display: flex; gap: 16px; align-items: flex-start; }
+.ed-cover-pic { flex: none; width: 150px; aspect-ratio: 3 / 4; display: grid; place-items: center; overflow: hidden; background: #fff; border: var(--line) solid var(--ink); border-radius: 14px; box-shadow: 0 3px 0 var(--ink); }
+.ed-cover-pic img { width: 100%; height: 100%; object-fit: cover; }
+.ed-cover-pic span { padding: 10px; font-size: 12.5px; line-height: 1.35; text-align: center; color: var(--ink2); }
+.ed-chapter { gap: 10px; }
+.ed-chapter > .ed-row { align-items: flex-end; flex-wrap: nowrap; }
+.ed-chapter-tools { padding-bottom: 2px; }
+.ed-story-text { width: 100%; min-height: 140px; font: 16px/1.6 var(--body); color: var(--ink); background: #fffdf8; border: 2px solid var(--ink); border-radius: 12px; padding: 10px 13px; outline: none; resize: vertical; }
+.ed-story-text:focus { box-shadow: 0 0 0 4px var(--glow); }
+.ed-paste { grid-template-columns: 1fr; width: min(760px, 100%); }
+.ed-paste-title { margin: 0 48px 0 0; font-family: var(--hand); font-weight: 400; font-size: 30px; line-height: 1; }
+.ed-field select { cursor: pointer; }
+@media (max-width: 560px) {
+  .ed-tabs { order: 5; width: 100%; justify-content: center; }
+  .ed-tabs button { flex: 1; justify-content: center; }
+  .ed-story-cover { flex-direction: column; }
+  .ed-cover-pic { width: 120px; }
+  .ed-chapter > .ed-row { flex-wrap: wrap; }
+}

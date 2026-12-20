@@ -58,7 +58,7 @@ async function saveLocal(data: EncyclopediaData, images: NewImage[], base: strin
 
 /* ---------- github ---------- */
 
-function gh() {
+export function gh() {
   const repo = process.env.GITHUB_REPO!; // "владелец/репозиторий"
   const branch = process.env.GITHUB_BRANCH || "main";
   const call = async <T>(method: string, url: string, body?: unknown): Promise<T> => {
