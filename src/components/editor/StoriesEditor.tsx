@@ -8,9 +8,10 @@
    ===================================================================== */
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { slugify, type Entry, type Section } from "@/data/encyclopedia-schema";
+import { parseInline, slugify, type Entry, type Refs, type Section } from "@/data/encyclopedia-schema";
 import { countWords, splitIntoChapters, storyProblems, type StoryDoc } from "@/lib/story-format";
 import { shrinkImage, toBase64 } from "./image-utils";
+import LinkText from "./LinkText";
 import type { Place } from "./Editor";
 
 /** Глава в редакторе: текст целиком, каждая строка — абзац */
@@ -74,13 +75,15 @@ interface Props {
   entries: Entry[];
   sections: Section[];
   places: Place[];
+  /** цели ссылок: карточки, разделы, места карты, страницы */
+  refs: Refs;
   say: (kind: "ok" | "err", text: string) => void;
   onDirty: (dirty: boolean) => void;
   onSaving: (saving: boolean) => void;
 }
 
 const StoriesEditor = forwardRef<StoriesApi, Props>(function StoriesEditor(
-  { active, mode, imageBase, entries, sections, places, say, onDirty, onSaving },
+  { active, mode, imageBase, entries, sections, places, refs, say, onDirty, onSaving },
   ref,
 ) {
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -220,7 +223,13 @@ const StoriesEditor = forwardRef<StoriesApi, Props>(function StoriesEditor(
   const save = async () => {
     if (saving || !dirty) return;
     const all = items.map((x) => fromEd(x.doc));
-    const errs = dirtyItems.flatMap((it) => storyProblems(fromEd(it.doc), all));
+    const errs = dirtyItems.flatMap((it) => {
+      const d = fromEd(it.doc);
+      const broken = d.chapters.flatMap((c) =>
+        c.paras.flatMap((p) => parseInline(p).flatMap((x) => (x.t === "link" && !refs[x.ref] ? [`«${d.title || d.slug}»: ссылка «${x.label || x.ref}» ведёт в никуда`] : []))),
+      );
+      return [...storyProblems(d, all), ...broken];
+    });
     setProblems(errs);
     if (errs.length) return say("err", "Не сохранено: поправьте отмеченное вверху.");
     setSaving(true);
@@ -505,7 +514,7 @@ const StoriesEditor = forwardRef<StoriesApi, Props>(function StoriesEditor(
                 Вставить весь текст…
               </button>
             </div>
-            <p className="ed-hint ed-tight">Каждая строка — отдельный абзац. Пустые строки можно ставить как угодно, они не важны.</p>
+            <p className="ed-hint ed-tight">Каждая строка — отдельный абзац. Чтобы сделать ссылку на героя, место или раздел, выделите слова и нажмите «Ссылка» (или Ctrl+K).</p>
 
             {doc.chapters.map((c, i) => (
               <section key={i} className="ed-card-box ed-chapter">
@@ -526,12 +535,14 @@ const StoriesEditor = forwardRef<StoriesApi, Props>(function StoriesEditor(
                     Удалить
                   </button>
                 </div>
-                <textarea
-                  className="ed-story-text"
+                <LinkText
+                  label="Текст"
+                  className="ed-story-field"
                   value={c.text}
+                  refs={refs}
                   placeholder="Текст главы…"
-                  rows={Math.min(24, Math.max(6, Math.round(c.text.length / 90)))}
-                  onChange={(e) => setChapter(i, { text: e.target.value })}
+                  minHeight={160}
+                  onChange={(text) => setChapter(i, { text })}
                 />
                 <small className="ed-hint">
                   {paras(c.text).length} {plural(paras(c.text).length, ["абзац", "абзаца", "абзацев"])} · {countWords(c.text)} {plural(countWords(c.text), ["слово", "слова", "слов"])}
