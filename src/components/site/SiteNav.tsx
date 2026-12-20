@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { BookIcon, Logo, MapIcon } from "./Icons";
+import { BookIcon, Logo, MapIcon, StoryIcon } from "./Icons";
 
-export type SiteSection = "map" | "encyclopedia";
+export type SiteSection = "map" | "encyclopedia" | "stories";
 
 /** Название сайта со ссылкой на главную */
 export function Brand() {
@@ -44,11 +44,19 @@ export function SiteNav({ active, onMap }: { active?: SiteSection; onMap?: () =>
         <BookIcon />
         <span>Энциклопедия</span>
       </Link>
+      <Link
+        href="/stories"
+        className={active === "stories" ? "on" : undefined}
+        aria-current={active === "stories" ? "page" : undefined}
+      >
+        <StoryIcon />
+        <span>Рассказы</span>
+      </Link>
     </nav>
   );
 }
 
-/** Шапка обычных страниц (главная, энциклопедия) */
+/** Шапка обычных страниц (главная, энциклопедия, рассказы) */
 export function SiteHeader({ active }: { active?: SiteSection }) {
   return (
     <header className="site-head">

@@ -48,6 +48,18 @@ export function BookIcon() {
   );
 }
 
+/** Рассказы: закрытая книжка с закладкой */
+export function StoryIcon() {
+  return (
+    <svg className="ic" viewBox="0 0 48 48" aria-hidden="true">
+      <path className="ic-hi" {...S} d="M11 7 H37 Q40 7 40 10 V38 Q40 41 37 41 H11 Z" />
+      <path className="ic-paper" {...S} d="M11 7 Q7 7 7 11 V37 Q7 41 11 41 Z" />
+      <path className="ic-berry" {...S} d="M28 7 V20 L31.5 17 L35 20 V7" />
+      <path {...S} d="M16 16 H23 M16 22 H25" />
+    </svg>
+  );
+}
+
 /** Значок раздела. Новый значок: добавьте case здесь и название в ICONS (src/data/encyclopedia.ts) */
 export function SectionIcon({ icon }: { icon: IconKey }) {
   switch (icon) {
