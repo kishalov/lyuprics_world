@@ -37,6 +37,7 @@ import RichText from "@/components/encyclopedia/RichText";
 import { shrinkImage, toBase64 } from "./image-utils";
 import LinkText from "./LinkText";
 import StoriesEditor, { type StoriesApi } from "./StoriesEditor";
+import ComicsEditor, { type ComicsApi } from "./ComicsEditor";
 
 /** Место карты: name — с путём («Питучий лес › Зеркальный пруд»), short — само место */
 export type Place = { id: string; name: string; short: string; url: string };
@@ -112,13 +113,16 @@ export default function Editor({ places }: { places: Place[] }) {
   const [problems, setProblems] = useState<string[]>([]);
 
   /** Вкладка: энциклопедия или рассказы */
-  const [tab, setTab] = useState<"encyclopedia" | "stories">("encyclopedia");
+  const [tab, setTab] = useState<"encyclopedia" | "stories" | "comics">("encyclopedia");
   const stories = useRef<StoriesApi>(null);
   const [storiesDirty, setStoriesDirty] = useState(false);
   const [storiesSaving, setStoriesSaving] = useState(false);
+  const comics = useRef<ComicsApi>(null);
+  const [comicsDirty, setComicsDirty] = useState(false);
+  const [comicsSaving, setComicsSaving] = useState(false);
 
   const encDirty = JSON.stringify(data) !== savedJson;
-  const dirty = encDirty || storiesDirty;
+  const dirty = encDirty || storiesDirty || comicsDirty;
   /** цели ссылок в описаниях: карточки, разделы, места карты, страницы */
   const refs: Refs = buildRefs(
     data,
@@ -210,6 +214,7 @@ export default function Editor({ places }: { places: Place[] }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         if (tabRef.current === "stories") stories.current?.save();
+        else if (tabRef.current === "comics") comics.current?.save();
         else saveRef.current();
       }
     };
@@ -451,12 +456,19 @@ export default function Editor({ places }: { places: Place[] }) {
           <button className={tab === "stories" ? "on" : ""} onClick={() => setTab("stories")}>
             Рассказы{storiesDirty && <i className="ed-dot" />}
           </button>
+          <button className={tab === "comics" ? "on" : ""} onClick={() => setTab("comics")}>
+            Комиксы{comicsDirty && <i className="ed-dot" />}
+          </button>
         </nav>
         <span className="ed-spacer" />
-        {(tab === "stories" ? storiesDirty : encDirty) && <span className="ed-dirty">есть несохранённые правки</span>}
+        {(tab === "stories" ? storiesDirty : tab === "comics" ? comicsDirty : encDirty) && <span className="ed-dirty">есть несохранённые правки</span>}
         {tab === "stories" ? (
           <button className="ed-btn primary" onClick={() => stories.current?.save()} disabled={!storiesDirty || storiesSaving} title="Ctrl+S">
             {storiesSaving ? "Сохраняю…" : "Сохранить"}
+          </button>
+        ) : tab === "comics" ? (
+          <button className="ed-btn primary" onClick={() => comics.current?.save()} disabled={!comicsDirty || comicsSaving} title="Ctrl+S">
+            {comicsSaving ? "Сохраняю…" : "Сохранить"}
           </button>
         ) : (
           <button className="ed-btn primary" onClick={save} disabled={!encDirty || saving} title="Ctrl+S">
@@ -482,6 +494,19 @@ export default function Editor({ places }: { places: Place[] }) {
         say={say}
         onDirty={setStoriesDirty}
         onSaving={setStoriesSaving}
+      />
+
+      <ComicsEditor
+        ref={comics}
+        active={tab === "comics"}
+        mode={mode}
+        imageBase={imageBase}
+        entries={data.entries}
+        sections={data.sections}
+        places={places}
+        say={say}
+        onDirty={setComicsDirty}
+        onSaving={setComicsSaving}
       />
 
       <div className="ed-body" hidden={tab !== "encyclopedia"}>

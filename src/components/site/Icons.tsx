@@ -60,6 +60,17 @@ export function StoryIcon() {
   );
 }
 
+export function ComicIcon() {
+  return (
+    <svg className="ic" viewBox="0 0 48 48" aria-hidden="true">
+      <path className="ic-paper" {...S} d="M7 9 H41 V39 H7 Z" />
+      <path {...S} d="M7 24 H24 M24 9 V39" />
+      <path className="ic-hi" {...S} d="M28 14 Q28 11 31 11 H38 Q40 11 40 13 V18 Q40 21 37 21 H33 L29.5 24 V21 Q28 21 28 18 Z" />
+      <circle className="ic-berry" {...S} cx="15.5" cy="32" r="4" />
+    </svg>
+  );
+}
+
 /** Значок раздела. Новый значок: добавьте case здесь и название в ICONS (src/data/encyclopedia.ts) */
 export function SectionIcon({ icon }: { icon: IconKey }) {
   switch (icon) {

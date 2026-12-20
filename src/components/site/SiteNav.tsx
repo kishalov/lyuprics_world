@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { BookIcon, Logo, MapIcon, StoryIcon } from "./Icons";
+import { BookIcon, ComicIcon, Logo, MapIcon, StoryIcon } from "./Icons";
 
-export type SiteSection = "map" | "encyclopedia" | "stories";
+export type SiteSection = "map" | "encyclopedia" | "stories" | "comics";
 
 /** Название сайта со ссылкой на главную */
 export function Brand() {
@@ -51,6 +51,14 @@ export function SiteNav({ active, onMap }: { active?: SiteSection; onMap?: () =>
       >
         <StoryIcon />
         <span>Рассказы</span>
+      </Link>
+      <Link
+        href="/comics"
+        className={active === "comics" ? "on" : undefined}
+        aria-current={active === "comics" ? "page" : undefined}
+      >
+        <ComicIcon />
+        <span>Комиксы</span>
       </Link>
     </nav>
   );

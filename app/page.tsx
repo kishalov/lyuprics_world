@@ -1,14 +1,17 @@
 import Link from "next/link";
 import { SECTIONS, secStyle } from "@/data/encyclopedia";
 import { SiteHeader } from "@/components/site/SiteNav";
-import { BookIcon, MapIcon, SectionIcon, StoryIcon } from "@/components/site/Icons";
+import { BookIcon, ComicIcon, MapIcon, SectionIcon, StoryIcon } from "@/components/site/Icons";
 import { getStories } from "@/lib/stories";
+import { getComics } from "@/lib/comics";
+import { fullTitle, pageUrl } from "@/lib/comic-format";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({ path: "/" });
 
 export default function Home() {
   const stories = getStories();
+  const comics = getComics().filter((c) => c.pages.length);
   return (
     <div className="site">
       <SiteHeader />
@@ -52,6 +55,24 @@ export default function Home() {
               ))}
             </ul>
           </div>
+
+          {comics.length > 0 && (
+            <Link href="/comics" className="door door-stories door-comics">
+              <span className="door-pic">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={pageUrl(comics[0].pages[0])} alt="" />
+              </span>
+              <span className="door-text">
+                <span className="door-title">
+                  <ComicIcon />
+                  Комиксы
+                </span>
+                <span>
+                  Приключения люприков в картинках — бесплатно, прямо на сайте. Первый комикс — «{fullTitle(comics[0])}».
+                </span>
+              </span>
+            </Link>
+          )}
 
           {stories.length > 0 && (
             <Link href="/stories" className="door door-stories">
