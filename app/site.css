@@ -278,3 +278,49 @@ dialog.entry::backdrop { background: rgba(251, 248, 241, .72); backdrop-filter: 
 
 /* главная: плашка комиксов */
 .door-comics .door-pic img { object-position: 50% 20%; }
+
+/* ---------- цитата в карточке: облачко реплики ---------- */
+.quote { position: relative; margin: 22px 0 18px; padding: 0; }
+.quote .bubble { position: relative; margin: 0; padding: 14px 20px 15px; background: #fff; border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 4px 0 var(--ink);
+  font-family: var(--hand); font-size: 21px; line-height: 1.32; white-space: pre-line; color: var(--ink); }
+/* хвостик облачка — к тому, кто говорит */
+.quote.has-author .bubble::before, .quote.has-author .bubble::after { content: ""; position: absolute; left: 30px; width: 0; height: 0; border-style: solid; }
+.quote.has-author .bubble::before { bottom: -22px; border-width: 22px 6px 0 18px; border-color: var(--ink) transparent transparent transparent; }
+.quote.has-author .bubble::after { bottom: -15px; left: 33.5px; border-width: 16px 4px 0 12.5px; border-color: #fff transparent transparent transparent; }
+.quote .bubble .xref { border-bottom-width: 2px; }
+.quote figcaption { display: flex; align-items: center; gap: 9px; margin: 16px 0 0 14px; font-weight: 700; font-size: 14.5px; color: var(--ink2); }
+.quote-ava { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: 50% 20%; border: 2px solid var(--ink); background: #fff; }
+.quote figcaption .xref { color: var(--ink); }
+
+/* ---------- галерея внизу карточки ---------- */
+.gallery { margin-top: 22px; padding-top: 16px; border-top: 2px dashed rgba(28, 25, 23, .25); }
+.gallery-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.gallery-head b { font-family: var(--hand); font-weight: 400; font-size: 26px; line-height: 1; }
+.gallery-head span { font-size: 13px; font-weight: 700; color: var(--ink2); }
+.gallery-frame { position: relative; }
+.gallery-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border: var(--line) solid var(--ink); border-radius: 18px; background: #f1ebdc; box-shadow: 0 4px 0 var(--ink); }
+.gallery-track::-webkit-scrollbar { display: none; }
+.gallery-slide { flex: 0 0 100%; margin: 0; scroll-snap-align: start; display: flex; flex-direction: column; }
+.gallery-slide button { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.gallery-slide img { display: block; width: 100%; height: min(420px, 56vh); object-fit: contain; background: #f1ebdc; }
+.gallery-slide figcaption { padding: 9px 14px 11px; font-size: 14px; line-height: 1.45; color: var(--ink2); background: var(--card); border-top: 2px solid var(--ink); }
+.gallery-arrow { position: absolute; top: 50%; z-index: 2; width: 40px; height: 40px; margin-top: -24px; display: grid; place-items: center; padding: 0 0 4px; cursor: pointer;
+  font-family: var(--hand); font-size: 30px; line-height: 1; color: var(--ink); background: var(--card); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
+.gallery-arrow:hover { background: var(--accent2); }
+.gallery-arrow:active { transform: translateY(3px); box-shadow: none; }
+.gallery-frame .prev { left: 10px; } .gallery-frame .next { right: 10px; }
+.gallery-dots { display: flex; justify-content: center; gap: 7px; margin-top: 12px; }
+.gallery-dots button { width: 11px; height: 11px; padding: 0; cursor: pointer; border: 2px solid var(--ink); border-radius: 50%; background: var(--card); transition: background .2s, transform .2s; }
+.gallery-dots button.on { background: var(--accent); transform: scale(1.2); }
+.gallery-full { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 56px 64px;
+  background: rgba(20, 18, 16, .92); animation: popIn .25s; }
+.gallery-full img { max-width: 100%; max-height: calc(100% - 50px); object-fit: contain; border-radius: 10px; }
+.gallery-full p { margin: 0; max-width: 720px; text-align: center; color: #f3eee4; font-size: 15px; line-height: 1.45; }
+.gallery-full .prev { left: 14px; } .gallery-full .next { right: 14px; }
+.gallery-x { position: absolute; top: 14px; right: 14px; width: 42px; height: 42px; display: grid; place-items: center; padding: 0 0 3px; cursor: pointer; font-size: 28px; line-height: 1;
+  background: var(--card); color: var(--ink); border: var(--line) solid var(--ink); border-radius: 50%; }
+@media (max-width: 640px) {
+  .gallery-slide img { height: min(300px, 46vh); }
+  .gallery-full { padding: 56px 8px; }
+  .gallery-full .gallery-arrow { top: auto; bottom: 16px; }
+}

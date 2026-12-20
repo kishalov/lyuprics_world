@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { normalizeData, serializeData, type EncyclopediaData } from "@/data/encyclopedia-schema";
+import { entryImages, normalizeData, serializeData, type EncyclopediaData } from "@/data/encyclopedia-schema";
 import { editorMode } from "./auth";
 
 const JSON_PATH = "src/data/encyclopedia.json";
@@ -30,8 +30,8 @@ const imageFile = (src: string) => src.replace(/^\/encyclopedia\//, "");
 
 /** Картинки, которые были в старых данных и пропали из новых — их файлы удаляем */
 const unusedImages = (before: EncyclopediaData, after: EncyclopediaData) => {
-  const keep = new Set(after.entries.map((e) => e.image).filter(Boolean));
-  return [...new Set(before.entries.map((e) => e.image).filter((s): s is string => !!s && !keep.has(s)))].map(imageFile);
+  const keep = new Set(after.entries.flatMap(entryImages));
+  return [...new Set(before.entries.flatMap(entryImages).filter((s) => !keep.has(s)))].map(imageFile);
 };
 
 /* ---------- local ---------- */

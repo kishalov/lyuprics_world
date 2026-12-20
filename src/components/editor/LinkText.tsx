@@ -119,6 +119,8 @@ export default function LinkText(props: {
   minHeight?: number;
   /** кнопка «Примечание» (абзац в жёлтой рамке) — только для энциклопедии */
   notes?: boolean;
+  /** кнопка «Цитата» (реплика в облачке) — только для энциклопедии */
+  quotes?: boolean;
   /** вкладка «Как будет выглядеть» */
   preview?: (value: string) => ReactNode;
   hint?: ReactNode;
@@ -356,6 +358,55 @@ export default function LinkText(props: {
     }
   };
 
+  /* ---------- цитата: >> текст / >> — кто сказал ---------- */
+  const [quote, setQuote] = useState<{ a: number; b: number; text: string; who: string; custom: string; top: number; editing: boolean } | null>(null);
+
+  const openQuote = () => {
+    if (tab !== "edit") setTab("edit");
+    const { a, b } = selection();
+    // курсор внутри готовой цитаты — правим её
+    const start = value.lastIndexOf("\n\n", a - 1) + 1 || 0;
+    const endRaw = value.indexOf("\n\n", b);
+    const end = endRaw < 0 ? value.length : endRaw;
+    const block = value.slice(start ? start + 1 : 0, end);
+    const s0 = start ? start + 1 : 0;
+    const top = topFor(saved.current);
+    if (block.trimStart().startsWith(">>")) {
+      const lines = block.split("\n").map((l) => l.replace(/^\s*>>?\s?/, ""));
+      const last = lines[lines.length - 1].trim();
+      const by = lines.length > 1 ? last.match(/^[—–-]\s*(.+)$/) : null;
+      const text = (by ? lines.slice(0, -1) : lines).join("\n").trim();
+      const author = by ? by[1].trim() : "";
+      const card = author.match(/^\[\[([a-z0-9-]+)(?:\|[^\]]*)?\]\]$/);
+      setQuote({ a: s0, b: end, text, who: card ? `card:${card[1]}` : author ? "custom" : "", custom: card ? "" : author, top, editing: true });
+      return;
+    }
+    setQuote({ a, b, text: value.slice(a, b).trim(), who: "", custom: "", top, editing: false });
+  };
+
+  const applyQuote = (remove = false) => {
+    if (!quote) return;
+    const { a, b } = quote;
+    const lines = quote.text.split("\n").map((l) => l.trim()).filter(Boolean);
+    setQuote(null);
+    if (remove) {
+      // «Убрать оформление» — остаётся обычный абзац
+      return commit(value.slice(0, a) + lines.join(" ") + value.slice(b), a + lines.join(" ").length);
+    }
+    if (!lines.length) return;
+    const who = quote.who === "custom" ? quote.custom.trim() : quote.who ? linkMarkup(quote.who) : "";
+    const body = [...lines.map((l) => ">> " + l), ...(who ? [`>> — ${who}`] : [])].join("\n");
+    const before = value.slice(0, a);
+    const after = value.slice(b);
+    const pre = quote.editing || before === "" ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    const post = quote.editing || after === "" ? "" : after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+    commit(before + pre + body + post + after, a + pre.length + body.length);
+  };
+
+  const cards = Object.entries(refs)
+    .filter(([, r]) => r.kind === "card")
+    .sort(([, x], [, y]) => x.name.localeCompare(y.name, "ru"));
+
   const insertNote = () => {
     if (tab !== "edit") setTab("edit");
     const { a, b } = selection();
@@ -409,6 +460,11 @@ export default function LinkText(props: {
             >
               <span className="ed-tool-link">а</span> Ссылка
             </button>
+            {props.quotes && (
+              <button type="button" className="ed-tool" onMouseDown={keep} onClick={openQuote} title="Реплика в облачке, как в комиксе. Если что-то выделено — оно станет цитатой; курсор внутри цитаты — поправить её">
+                <span className="ed-tool-quote" /> Цитата
+              </button>
+            )}
             {props.notes && (
               <button type="button" className="ed-tool" onMouseDown={keep} onClick={insertNote} title="Абзац в жёлтой рамке. Если что-то выделено — оно станет примечанием">
                 <span className="ed-tool-note" /> Примечание
@@ -463,6 +519,47 @@ export default function LinkText(props: {
         )}
         {tab === "preview" && props.preview && <div className="ed-preview">{props.preview(value)}</div>}
 
+        {quote && tab === "edit" && (
+          <div className="ed-pop" style={{ top: quote.top }}>
+            <div className="ed-picker ed-quote-form" onKeyDown={(ev) => ev.key === "Escape" && (ev.stopPropagation(), setQuote(null))}>
+              <label className="ed-link-label">
+                <span>Что говорит</span>
+                <textarea autoFocus rows={3} value={quote.text} placeholder="Например: Я больше никогда не попаду домой!" onChange={(ev) => setQuote({ ...quote, text: ev.target.value })} />
+              </label>
+              <label className="ed-link-label">
+                <span>Кто говорит</span>
+                <select value={quote.who} onChange={(ev) => setQuote({ ...quote, who: ev.target.value })}>
+                  <option value="">— не подписывать —</option>
+                  <option value="custom">Написать самому…</option>
+                  {cards.map(([key, r]) => (
+                    <option key={key} value={key}>
+                      {r.name}
+                      {r.hint ? ` · ${r.hint}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {quote.who === "custom" && (
+                <input value={quote.custom} placeholder="Например: Старый Питриц, ворчливо" onChange={(ev) => setQuote({ ...quote, custom: ev.target.value })} />
+              )}
+              <small>Если выбрать карточку, рядом с облачком появится её картинка, а имя станет ссылкой.</small>
+              <div className="ed-row">
+                {quote.editing && (
+                  <button type="button" className="ed-btn ghost" onClick={() => applyQuote(true)}>
+                    Убрать облачко
+                  </button>
+                )}
+                <span className="ed-spacer" />
+                <button type="button" className="ed-btn ghost" onClick={() => setQuote(null)}>
+                  Отмена
+                </button>
+                <button type="button" className="ed-btn primary" disabled={!quote.text.trim()} onClick={() => applyQuote()}>
+                  {quote.editing ? "Сохранить" : "Вставить"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {picker && tab === "edit" && (
           <div className="ed-pop" style={{ top: picker.top }}>
             <LinkPicker refs={refs} self={props.self} label={picker.label} editing={picker.editing} onPick={pick} onRemove={unlinkIt} onClose={closePicker} />
