@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import type { Metadata, Viewport } from "next";
-import Reader, { type ReaderChip, type ReaderStory } from "@/components/reader/Reader";
+import Reader, { type ReaderChip, type ReaderLinks, type ReaderStory } from "@/components/reader/Reader";
+import { parseInline } from "@/data/encyclopedia-schema";
+import { siteRefs } from "@/lib/where";
 import { chaptersLabel, getStories, getStory, minutesLabel, readingMinutes } from "@/lib/stories";
 import { entryUrl, getEntry } from "@/data/encyclopedia";
 import { getNode, urlFor } from "@/lib/world";
@@ -41,6 +43,17 @@ export default async function StoryPage({ params }: Props) {
     return n ? [{ name: n.name, url: urlFor(id) }] : [];
   });
 
+  // ссылки внутри текста — отдаём читалке только те, что в нём встречаются
+  const refs = siteRefs();
+  const links: ReaderLinks = {};
+  for (const c of s.chapters)
+    for (const p of c.paras)
+      for (const x of parseInline(p))
+        if (x.t === "link" && refs[x.ref]) {
+          const r = refs[x.ref];
+          links[x.ref] = { name: r.name, url: r.url, kind: r.kind, hint: r.hint };
+        }
+
   const story: ReaderStory = {
     slug: s.slug,
     title: s.title,
@@ -51,6 +64,7 @@ export default async function StoryPage({ params }: Props) {
     meta: `${chaptersLabel(s.chapters.length)} · ${minutesLabel(readingMinutes(s.words))}`,
     characters,
     places,
+    links,
   };
   return <Reader story={story} />;
 }

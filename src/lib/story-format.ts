@@ -38,7 +38,10 @@ export interface StoryDoc {
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 
-export const countWords = (s: string) => (s.match(/[\p{L}\p{N}]+/gu) || []).length;
+/** Текст без разметки ссылок: [[адрес|слова]] → слова */
+export const stripLinks = (s: string) => s.replace(/\[\[(?:[a-z]+:)?([a-z0-9-]+)(?:\|([^\]\n]*))?\]\]/g, (_, id: string, label?: string) => label?.trim() || id);
+
+export const countWords = (s: string) => (stripLinks(s).match(/[\p{L}\p{N}]+/gu) || []).length;
 
 const list = (v?: string) =>
   (v || "")

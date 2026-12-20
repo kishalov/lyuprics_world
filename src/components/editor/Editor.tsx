@@ -10,12 +10,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_WHERE_LABEL,
   ICONS,
-  LINK_KINDS,
   PALETTE,
   buildRefs,
   firstParagraph,
-  linkAt,
-  linkMarkup,
   linkProblems,
   mentions,
   parseWhere,
@@ -27,7 +24,6 @@ import {
   splitRef,
   unlink,
   validateData,
-  type LinkKind,
   type RefKey,
   type Refs,
   type ColorKey,
@@ -39,6 +35,7 @@ import {
 import { Logo, SectionIcon } from "@/components/site/Icons";
 import RichText from "@/components/encyclopedia/RichText";
 import { shrinkImage, toBase64 } from "./image-utils";
+import LinkText from "./LinkText";
 import StoriesEditor, { type StoriesApi } from "./StoriesEditor";
 
 /** Место карты: name — с путём («Питучий лес › Зеркальный пруд»), short — само место */
@@ -481,6 +478,7 @@ export default function Editor({ places }: { places: Place[] }) {
         entries={data.entries}
         sections={data.sections}
         places={places}
+        refs={refs}
         say={say}
         onDirty={setStoriesDirty}
         onSaving={setStoriesSaving}
@@ -887,11 +885,35 @@ function EntryDialog(props: {
             <span>Подпись над названием</span>
             <input value={e.kind || ""} placeholder="ягода, зелье, лес… можно оставить пустым" onChange={(ev) => props.onField("kind", ev.target.value)} />
           </label>
-          <TextField
-            entry={e}
+          <LinkText
+            label="Описание"
+            value={e.text}
             refs={props.refs}
+            self={refKey("card", e.id)}
             onChange={(text) => props.onPatch({ text })}
-            onOpen={props.onOpen}
+            notes
+            minHeight={220}
+            placeholder="Кто это, где живёт, чем знаменит…"
+            preview={(text) =>
+              text.trim() ? (
+                <RichText
+                  text={text}
+                  refs={props.refs}
+                  onLink={(ref, ev) => {
+                    ev.preventDefault();
+                    props.onOpen(ref);
+                  }}
+                />
+              ) : (
+                <p className="ed-hint">Описание пока пустое.</p>
+              )
+            }
+            hint={
+              <>
+                Пустая строка — новый абзац. Ссылка: выделите слово или фразу и нажмите «Ссылка» (или Ctrl+K); нажатие на готовую ссылку — поправить или убрать
+                её. Примечание — абзац в жёлтой рамке; «Заголовок: текст» в начале примечания делает заголовок.
+              </>
+            }
           />
           <WhereField
             entry={e}
@@ -947,256 +969,6 @@ function EntryDialog(props: {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-/* ---------- описание: ссылки на карточки и примечания ---------- */
-function TextField(props: {
-  entry: Entry;
-  refs: Refs;
-  onChange: (text: string) => void;
-  onOpen: (ref: RefKey) => void;
-}) {
-  const { entry: e, refs } = props;
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const [tab, setTab] = useState<"edit" | "preview">("edit");
-  const [picker, setPicker] = useState(false);
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<LinkKind | "all">("all");
-  /** текст ссылки: слово или целая фраза */
-  const [label, setLabel] = useState("");
-  /** что в описании заменит ссылка: выделение или уже существующая ссылка (lead/tail — пробелы по краям выделения) */
-  const [range, setRange] = useState<{ a: number; b: number; lead: string; tail: string } | null>(null);
-  /** правим уже вставленную ссылку — куда она ведёт сейчас */
-  const [editing, setEditing] = useState<RefKey | null>(null);
-
-  /** Заменить кусок описания [a, b) и поставить курсор после вставки */
-  const replaceRange = (a: number, b: number, text: string) => {
-    const v = e.text;
-    props.onChange(v.slice(0, a) + text + v.slice(b));
-    const pos = a + text.length;
-    requestAnimationFrame(() => {
-      ta.current?.focus();
-      ta.current?.setSelectionRange(pos, pos);
-    });
-  };
-
-  /** Заменить выделение в описании; caret — куда поставить курсор (от начала вставки) */
-  const replaceSelection = (make: (sel: string, before: string, after: string) => { text: string; caret?: number }) => {
-    const el = ta.current;
-    const v = e.text;
-    const a = el ? el.selectionStart : v.length;
-    const b = el ? el.selectionEnd : v.length;
-    const r = make(v.slice(a, b), v.slice(0, a), v.slice(b));
-    props.onChange(v.slice(0, a) + r.text + v.slice(b));
-    const pos = a + (r.caret ?? r.text.length);
-    requestAnimationFrame(() => {
-      ta.current?.focus();
-      ta.current?.setSelectionRange(pos, pos);
-    });
-  };
-
-  const openPicker = () => {
-    const el = ta.current;
-    const v = e.text;
-    const a = el && tab === "edit" ? el.selectionStart : v.length;
-    const b = el && tab === "edit" ? el.selectionEnd : v.length;
-    const hit = linkAt(v, a, b);
-    if (hit) {
-      // курсор внутри ссылки — правим её
-      setEditing(hit.ref);
-      setLabel(hit.label || "");
-      setRange({ a: hit.start, b: hit.end, lead: "", tail: "" });
-    } else {
-      const sel = v.slice(a, b);
-      setEditing(null);
-      setLabel(sel.trim());
-      setRange({ a, b, lead: sel.match(/^\s*/)![0], tail: sel.match(/\s*$/)![0] });
-    }
-    setQuery("");
-    setKind("all");
-    setTab("edit");
-    setPicker(true);
-  };
-
-  const insertLink = (key: RefKey) => {
-    setPicker(false);
-    const r = range || { a: e.text.length, b: e.text.length, lead: "", tail: "" };
-    replaceRange(r.a, r.b, r.lead + linkMarkup(key, label.trim()) + r.tail);
-  };
-
-  /** Убрать ссылку — останется обычный текст */
-  const removeLink = () => {
-    if (!range || !editing) return;
-    setPicker(false);
-    replaceRange(range.a, range.b, label.trim() || refs[editing]?.name || "");
-  };
-
-  const insertNote = () => {
-    setTab("edit");
-    replaceSelection((sel, before, after) => {
-      // примечание — отдельный абзац: отделяем его пустыми строками
-      const pre = before === "" ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-      const post = after === "" ? "" : after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
-      const body = sel.trim()
-        ? sel
-            .trim()
-            .split("\n")
-            .map((l) => "> " + l)
-            .join("\n")
-        : "> Примечание: ";
-      return { text: pre + body + post, caret: pre.length + body.length };
-    });
-  };
-
-  // всё, на что можно сослаться, по группам: разделы, карточки, места карты, страницы
-  const q = query.trim().toLowerCase();
-  const self = refKey("card", e.id);
-  const all = Object.entries(refs)
-    .filter(([key, r]) => key !== self && (kind === "all" || r.kind === kind) && (!q || r.name.toLowerCase().includes(q) || (r.hint || "").toLowerCase().includes(q)))
-    .sort(([, x], [, y]) => x.name.localeCompare(y.name, "ru"));
-  const groups = (Object.keys(LINK_KINDS) as LinkKind[])
-    .map((k) => ({ kind: k, title: LINK_KINDS[k], items: all.filter(([, r]) => r.kind === k) }))
-    .filter((g) => g.items.length);
-  const first = groups[0]?.items[0]?.[0];
-
-  return (
-    <div className="ed-field">
-      <span>Описание</span>
-      <div className="ed-toolbar">
-        <button type="button" className={"ed-tab" + (tab === "edit" ? " on" : "")} onClick={() => setTab("edit")}>
-          Текст
-        </button>
-        <button type="button" className={"ed-tab" + (tab === "preview" ? " on" : "")} onClick={() => setTab("preview")}>
-          Как будет выглядеть
-        </button>
-        <span className="ed-spacer" />
-        <button
-          type="button"
-          className="ed-tool"
-          onClick={openPicker}
-          title="Ссылка на карточку, раздел, место на карте или страницу сайта. Выделите слово или фразу и нажмите — они станут ссылкой. Курсор внутри ссылки — поправить её"
-        >
-          <span className="ed-tool-link">а</span> Ссылка
-        </button>
-        <button type="button" className="ed-tool" onClick={insertNote} title="Абзац в жёлтой рамке. Если что-то выделено — оно станет примечанием">
-          <span className="ed-tool-note" /> Примечание
-        </button>
-      </div>
-
-      {picker && (
-        <div className="ed-picker">
-          <label className="ed-link-label">
-            <span>Текст ссылки</span>
-            <input
-              autoFocus={!!editing}
-              onFocus={(ev) => ev.target.select()}
-              value={label}
-              placeholder={editing ? refs[editing]?.name : "Слово или целая фраза; если пусто — название того, на что ссылка"}
-              onChange={(ev) => setLabel(ev.target.value.replace(/[[\]\n]/g, ""))}
-              onKeyDown={(ev) => {
-                if (ev.key === "Escape") {
-                  ev.stopPropagation();
-                  setPicker(false);
-                }
-                if (ev.key === "Enter") {
-                  ev.preventDefault();
-                  if (editing) insertLink(editing);
-                }
-              }}
-            />
-          </label>
-          {editing && (
-            <div className="ed-row ed-editing">
-              <span>
-                Сейчас ведёт на: <b>{refs[editing]?.name || editing}</b>
-                {refs[editing]?.hint && <i> · {refs[editing].hint}</i>}
-              </span>
-              <span className="ed-spacer" />
-              <button type="button" className="ed-btn primary" onClick={() => insertLink(editing)}>
-                Сохранить
-              </button>
-              <button type="button" className="ed-btn ghost" onClick={removeLink}>
-                Убрать ссылку
-              </button>
-            </div>
-          )}
-          <div className="ed-row">
-            <input
-              autoFocus={!editing}
-              value={query}
-              placeholder={editing ? "Чтобы поменять, куда ведёт ссылка, найдите другое…" : "Куда ведёт: найдите карточку, раздел, место на карте…"}
-              onChange={(ev) => setQuery(ev.target.value)}
-              onKeyDown={(ev) => {
-                if (ev.key === "Escape") {
-                  ev.stopPropagation();
-                  setPicker(false);
-                }
-                if (ev.key === "Enter" && first) {
-                  ev.preventDefault();
-                  insertLink(first);
-                }
-              }}
-            />
-            <button type="button" className="ed-btn ghost" onClick={() => setPicker(false)}>
-              Отмена
-            </button>
-          </div>
-          <div className="ed-kinds">
-            {(["all", ...Object.keys(LINK_KINDS)] as (LinkKind | "all")[]).map((k) => (
-              <button key={k} type="button" className={"ed-tab" + (kind === k ? " on" : "")} onClick={() => setKind(k)}>
-                {k === "all" ? "Всё" : LINK_KINDS[k]}
-              </button>
-            ))}
-          </div>
-          <small>
-            Текстом ссылки может быть любое слово или фраза — например, «живёт на Питучих холмах». Проще всего выделить её в описании перед нажатием «Ссылка».
-            Чтобы поправить готовую ссылку, поставьте курсор внутрь неё и снова нажмите «Ссылка».
-          </small>
-          <ul>
-            {groups.map((g) => (
-              <li key={g.kind} className="ed-group">
-                <div className="ed-group-title">{g.title}</div>
-                <ul>
-                  {g.items.slice(0, 40).map(([key, r]) => (
-                    <li key={key}>
-                      <button type="button" onClick={() => insertLink(key)}>
-                        <b>{r.name}</b>
-                        {r.hint && <i>{r.hint}</i>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-            {groups.length === 0 && <li className="ed-hint">Ничего не нашлось</li>}
-          </ul>
-        </div>
-      )}
-
-      {tab === "edit" ? (
-        <textarea ref={ta} rows={10} value={e.text} onChange={(ev) => props.onChange(ev.target.value)} />
-      ) : (
-        <div className="ed-preview">
-          {e.text.trim() ? (
-            <RichText
-              text={e.text}
-              refs={refs}
-              onLink={(ref, ev) => {
-                ev.preventDefault();
-                props.onOpen(ref);
-              }}
-            />
-          ) : (
-            <p className="ed-hint">Описание пока пустое.</p>
-          )}
-        </div>
-      )}
-      <small>
-        Пустая строка — новый абзац. Ссылка — кнопкой «Ссылка» (на карточку, раздел, место на карте или страницу), примечание — абзац, который начинается
-        с <code>&gt;</code>; «<code>&gt; Заголовок: текст</code>» — примечание с заголовком. В «Как будет выглядеть» по ссылкам можно переходить.
-      </small>
     </div>
   );
 }

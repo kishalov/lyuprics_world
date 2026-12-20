@@ -122,7 +122,7 @@
 .ed-form .x { position: absolute; top: 12px; right: 12px; width: 38px; height: 38px; display: grid; place-items: center; padding: 0 0 3px; cursor: pointer; font-size: 26px; line-height: 1;
   background: var(--card); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
 .ed-form .x:hover { background: var(--accent2); }
-.ed-form > .ed-field:first-of-type { margin-right: 48px; }
+.ed-form > label.ed-field:first-of-type { margin-right: 48px; }
 
 /* описание: вкладки, кнопки ссылки и примечания */
 .ed-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -216,3 +216,23 @@
   .ed-cover-pic { width: 120px; }
   .ed-chapter > .ed-row { flex-wrap: wrap; }
 }
+
+/* текст со ссылками: ссылки видны как подчёркнутые слова */
+.ed-rich-wrap { position: relative; }
+.ed-rich, .ed-raw { display: block; width: 100%; min-height: 160px; max-height: 70vh; overflow: auto; font: 15.5px/1.6 var(--body); color: var(--ink); background: #fff;
+  border: 2px solid var(--ink); border-radius: 12px; padding: 9px 12px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; resize: vertical; }
+.ed-rich { cursor: text; }
+.ed-raw { font: 13.5px/1.55 ui-monospace, Consolas, monospace; background: #fbf9f3; }
+.ed-rich:focus, .ed-raw:focus { box-shadow: 0 0 0 4px var(--glow); }
+.ed-rich.is-empty::before { content: attr(data-ph); position: absolute; color: #9d958a; pointer-events: none; }
+.ed-ln { color: var(--ink); text-decoration: none; cursor: pointer; border-radius: 4px; padding: 0 1px; background: #fff4cc; border-bottom: 2px dashed var(--accent); user-select: all; -webkit-user-select: all; }
+.ed-ln:hover { background: var(--accent2); }
+.ed-ln-section { background: #e6f0dc; }
+.ed-ln-map, .ed-ln-page { border-bottom-style: dotted; background: #e3eef4; }
+.ed-ln-map::before { content: "⌖"; margin-right: 2px; font-size: .9em; color: var(--accent); }
+.ed-ln-broken { background: #fbe1da; border-bottom: 2px solid #b23a2a; color: #b23a2a; }
+.ed-pop { position: absolute; left: 0; right: 0; z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+.ed-pop .ed-picker { pointer-events: auto; width: min(520px, 100%); box-shadow: 0 5px 0 var(--ink), 0 12px 30px rgba(28, 25, 23, .18); }
+.ed-picker li button.on { background: #fdf3c8; }
+/* пока выбираем, куда ведёт ссылка, выделенные слова остаются подсвеченными */
+::highlight(ed-pending) { background-color: #f6d55c; color: #1c1917; }

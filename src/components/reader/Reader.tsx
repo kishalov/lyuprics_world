@@ -10,10 +10,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { parseInline } from "@/data/encyclopedia-schema";
 import "./reader.css";
 
 export type ReaderChapter = { title: string; paras: string[]; words: number };
 export type ReaderChip = { name: string; url: string; image?: string };
+/** Куда ведут ссылки внутри текста: [[адрес|слова]] */
+export type ReaderLinks = Record<string, { name: string; url: string; kind: string; hint?: string }>;
 export type ReaderStory = {
   slug: string;
   title: string;
@@ -24,6 +27,7 @@ export type ReaderStory = {
   meta: string; // «4 главы · 12 минут»
   characters: ReaderChip[];
   places: ReaderChip[];
+  links: ReaderLinks;
 };
 
 /* ---------- настройки ---------- */
@@ -81,6 +85,26 @@ function save(key: string, v: unknown) {
 }
 
 type Geo = { padX: number; padTop: number; W: number; H: number; cols: number; colW: number; gap: number; step: number; pages: number; spreads: number };
+
+/** Абзац: текст и ссылки на энциклопедию и карту */
+function RichPara({ text, links }: { text: string; links: ReaderLinks }) {
+  if (!text.includes("[[")) return <>{text}</>;
+  return (
+    <>
+      {parseInline(text).map((x, i) => {
+        if (x.t === "text") return x.s;
+        const t = links[x.ref];
+        const label = x.label || t?.name || "";
+        if (!t) return <span key={i}>{label}</span>;
+        return (
+          <a key={i} className={`r-xref r-xref-${t.kind}`} href={t.url} title={t.hint ? `${t.name} · ${t.hint}` : t.name} target="_blank" rel="noopener">
+            {label}
+          </a>
+        );
+      })}
+    </>
+  );
+}
 
 export default function Reader({ story }: { story: ReaderStory }) {
   const [s, setS] = useState<Settings>(DEFAULTS);
@@ -550,7 +574,7 @@ export default function Reader({ story }: { story: ReaderStory }) {
                     const i = pi++;
                     return (
                       <p key={k} data-p={i} className={k === 0 ? "first" : undefined}>
-                        {p}
+                        <RichPara text={p} links={story.links} />
                       </p>
                     );
                   })}
