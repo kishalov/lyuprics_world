@@ -1,12 +1,12 @@
 {
-  "recipient": "",
-  "phone": "",
-  "bank": "",
+  "recipient": "Николай К.",
+  "phone": "89967289332",
+  "bank": "Ozon Bank",
   "card": "",
   "link": "",
-  "min": 100,
+  "min": 50,
   "amounts": [
-    100,
+    50,
     300,
     500
   ],
