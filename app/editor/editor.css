@@ -110,8 +110,8 @@
 .ed-mini-text { font-size: 13px; color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* окно карточки */
-.ed-overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px 16px; overflow: auto; background: rgba(251, 248, 241, .75); backdrop-filter: blur(3px); }
-.ed-dialog { position: relative; width: min(940px, 100%); display: grid; grid-template-columns: 320px 1fr; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; box-shadow: 0 7px 0 var(--ink); overflow: hidden; animation: popIn .3s cubic-bezier(.3, 1.5, .5, 1); }
+.ed-overlay { position: fixed; inset: 0; z-index: 50; display: grid; grid-template-rows: minmax(max-content, 1fr) auto; place-items: start center; overscroll-behavior: contain; padding: 24px 16px 0; overflow: auto; background: rgba(251, 248, 241, .75); backdrop-filter: blur(3px); }
+.ed-dialog { position: relative; margin-block: auto; width: min(940px, 100%); display: grid; grid-template-columns: 320px 1fr; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; box-shadow: 0 7px 0 var(--ink); overflow: hidden; animation: popIn .3s cubic-bezier(.3, 1.5, .5, 1); }
 .ed-pic { display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--sec-bg); border-right: var(--line) solid var(--ink); }
 .ed-pic.drag { box-shadow: inset 0 0 0 4px var(--accent); }
 .ed-pic .pic { aspect-ratio: 4 / 3; border: var(--line) solid var(--ink); border-radius: 16px; background-color: #fff; }
@@ -236,3 +236,7 @@
 .ed-picker li button.on { background: #fdf3c8; }
 /* пока выбираем, куда ведёт ссылка, выделенные слова остаются подсвеченными */
 ::highlight(ed-pending) { background-color: #f6d55c; color: #1c1917; }
+/* отступ снизу, когда окно выше экрана (padding у прокрутки сетки теряется) */
+.ed-overlay::after { content: ""; height: 24px; }
+/* в окне карточки поле описания не выше половины экрана — остальное прокручивается внутри */
+.ed-dialog .ed-rich, .ed-dialog .ed-raw { max-height: min(50vh, 520px); }
