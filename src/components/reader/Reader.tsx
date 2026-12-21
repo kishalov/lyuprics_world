@@ -43,8 +43,8 @@ type ThemeKey = keyof typeof THEMES;
 const FONTS = {
   literata: { name: "Литерата", css: "'Literata', Georgia, serif" },
   ptserif: { name: "PT Serif", css: "'PT Serif', Georgia, serif" },
-  nunito: { name: "Нунито", css: "'Nunito', system-ui, sans-serif" },
-  neucha: { name: "Рукописный", css: "'Neucha', 'Comic Sans MS', cursive" },
+  inter: { name: "Inter", css: "'Inter', system-ui, sans-serif" },
+  lyupriki: { name: "Люприки", css: "'Lyupriki Text', 'Inter', system-ui, sans-serif" },
 } as const;
 type FontKey = keyof typeof FONTS;
 
@@ -148,7 +148,11 @@ export default function Reader({ story }: { story: ReaderStory }) {
   /* ---------- загрузка настроек и места ---------- */
   useLayoutEffect(() => {
     const saved = load<Partial<Settings>>(SET_KEY);
-    setS({ ...deviceDefaults(), ...(saved || {}) });
+    const next = { ...deviceDefaults(), ...(saved || {}) };
+    // шрифты, которых больше нет: «Нунито» → Inter, «Рукописный» → «Люприки»
+    const old = next.font as string;
+    if (!(next.font in FONTS)) next.font = old === "nunito" ? "inter" : old === "neucha" ? "lyupriki" : DEFAULTS.font;
+    setS(next);
     const pos = load<{ p: number }>(posKey(story.slug));
     restoreRef.current = pos && pos.p > 0 && pos.p < total ? pos.p : 0;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
