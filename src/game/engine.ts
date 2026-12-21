@@ -2,40 +2,58 @@
    ИГРА «ЛОВИ ВЕЩИЧКИ»: правила. Чистая логика без React и экрана —
    её легко менять и проверять.
 
-   Как в «Ну, погоди!» и Game & Watch: четыре жёлоба (слева сверху,
-   слева снизу, справа сверху, справа снизу). Вещички катятся по жёлобу
-   шагами; на последнем шаге искатель должен стоять у этого жёлоба —
-   тогда вещичка в сачке. Не успел — вещичка разбилась, минус жизнь.
-   Чем дальше, тем быстрее шаги, чаще вещички и выше шанс редких.
+   Искатель ходит по земле влево-вправо между LANES местами. В небе то тут,
+   то там появляются облачка; из облачка падает вещичка — шагами, как в
+   электронных играх. Когда она долетает до земли, искатель должен стоять
+   под ней — тогда вещичка в сачке. Не успел — разбилась, минус жизнь.
+   Чем дальше, тем быстрее шаги, чаще облачка и выше шанс редких вещичек.
    ===================================================================== */
 
 import { ITEMS, RARITIES, type Detector, type GameItem, type Rarity } from "./items";
 
-/** 0 — слева сверху, 1 — слева снизу, 2 — справа сверху, 3 — справа снизу */
-export type Chute = 0 | 1 | 2 | 3;
-export const STEPS = 5;
+/** сколько мест по горизонтали */
+export const LANES = 5;
+/** сколько шагов падает вещичка от облачка до сачка */
+export const STEPS = 6;
 export const LIVES = 3;
 /** сколько поймать, чтобы перейти на следующий уровень */
 export const PER_LEVEL = 8;
+/** сколько мест искатель точно успевает пройти за один шаг игры — от этого зависит, где можно появиться следующей вещичке */
+const REACH = 2;
 
-export interface Rolling {
+export interface Falling {
   uid: number;
   item: GameItem;
-  chute: Chute;
-  /** 0 … STEPS-1 — где на жёлобе */
+  lane: number;
+  /** 0 … STEPS-1 — высота падения */
   step: number;
 }
 
+/** Облачко в небе: появляется на шаг раньше вещички и тает через пару шагов после */
+export interface Cloud {
+  uid: number;
+  lane: number;
+  /** шаг игры, когда появилось */
+  born: number;
+  /** вещичка, которая из него выпадет (пока не выпала) */
+  item: GameItem | null;
+}
+
 export type GameEvent =
-  | { t: "catch"; item: GameItem; chute: Chute; first: boolean }
-  | { t: "miss"; item: GameItem; chute: Chute }
+  | { t: "spawn"; lane: number }
+  | { t: "catch"; item: GameItem; lane: number; first: boolean }
+  | { t: "miss"; item: GameItem; lane: number }
   | { t: "level"; level: number }
   | { t: "over" };
 
 export interface GameState {
   phase: "play" | "over";
-  pos: Chute;
-  rolling: Rolling[];
+  /** где стоит искатель: 0 … LANES-1 */
+  pos: number;
+  /** куда смотрит — для рисунка */
+  facing: -1 | 1;
+  falling: Falling[];
+  clouds: Cloud[];
   score: number;
   coins: number;
   lives: number;
@@ -44,10 +62,12 @@ export interface GameState {
   /** пойманное за эту игру: id → сколько */
   caught: Record<string, number>;
   /** что разбилось последним — для картинки на экране */
-  broken: { item: GameItem; chute: Chute; tick: number } | null;
+  broken: { item: GameItem; lane: number; tick: number } | null;
+  /** когда последний раз поймал — для радостной позы */
+  caughtAt: number;
   tick: number;
   sinceSpawn: number;
-  lastChute: Chute | -1;
+  lastLane: number;
   uid: number;
   detector: Detector;
   /** что уже есть в коллекции — чтобы отметить «новая вещичка!» */
@@ -56,10 +76,13 @@ export interface GameState {
 }
 
 export function newGame(detector: Detector, known: Iterable<string>): GameState {
+  const mid = Math.floor(LANES / 2);
   return {
     phase: "play",
-    pos: 1,
-    rolling: [],
+    pos: mid,
+    facing: 1,
+    falling: [],
+    clouds: [],
     score: 0,
     coins: 0,
     lives: LIVES,
@@ -67,9 +90,10 @@ export function newGame(detector: Detector, known: Iterable<string>): GameState 
     caughtTotal: 0,
     caught: {},
     broken: null,
+    caughtAt: -9,
     tick: 0,
     sinceSpawn: 99,
-    lastChute: -1,
+    lastLane: mid,
     uid: 1,
     detector,
     known: new Set(known),
@@ -77,12 +101,12 @@ export function newGame(detector: Detector, known: Iterable<string>): GameState 
   };
 }
 
-/** Длительность шага, мс: с 650 до 210 */
-export const stepMs = (s: GameState) => Math.max(210, 650 - (s.level - 1) * 42);
-/** Сколько вещичек сразу может катиться */
-const maxRolling = (level: number) => Math.min(4, 1 + Math.floor((level + 1) / 2));
-/** Через сколько шагов появляется новая */
-const spawnGap = (level: number) => Math.max(2, 4 - Math.floor(level / 3));
+/** Длительность шага, мс: с 600 до 200 */
+export const stepMs = (s: GameState) => Math.max(200, 600 - (s.level - 1) * 40);
+/** Сколько вещичек сразу может быть в воздухе */
+const maxFalling = (level: number) => Math.min(5, 1 + Math.floor((level + 1) / 2));
+/** Через сколько шагов может появиться следующее облачко */
+const spawnGap = (level: number) => Math.max(1, 3 - Math.floor(level / 3));
 
 /** Базовые шансы редкостей; с уровнем редкие становятся чаще */
 const BASE: Record<Rarity, number> = { 1: 60, 2: 28, 3: 11, 4: 4, 5: 1.2 };
@@ -114,56 +138,71 @@ export function rollItem(detector: Detector, level: number, rnd = Math.random): 
   return pick(pool, (x) => w[x.rarity] / count(x.rarity), rnd);
 }
 
-/** Искатель перешёл к жёлобу */
-export function move(s: GameState, pos: Chute): GameState {
-  if (s.phase !== "play" || s.pos === pos) return s;
-  return { ...s, pos };
+/** Шаг влево (-1) или вправо (+1) */
+export function walk(s: GameState, dir: -1 | 1): GameState {
+  if (s.phase !== "play") return s;
+  const pos = Math.max(0, Math.min(LANES - 1, s.pos + dir));
+  return pos === s.pos && s.facing === dir ? s : { ...s, pos, facing: dir };
 }
 
 /** Один шаг игры */
 export function step(s: GameState, rnd = Math.random): GameState {
   if (s.phase !== "play") return s;
   const events: GameEvent[] = [];
-  let { score, coins, lives, level, caughtTotal, broken, uid, sinceSpawn, lastChute } = s;
+  let { score, coins, lives, level, caughtTotal, broken, caughtAt, uid, sinceSpawn, lastLane } = s;
   const caught = { ...s.caught };
   const known = s.known;
-  const rolling: Rolling[] = [];
+  const falling: Falling[] = [];
 
-  for (const r of s.rolling) {
-    if (r.step < STEPS - 1) {
-      rolling.push({ ...r, step: r.step + 1 });
+  // 1. падающие вещички — на шаг ниже; у земли — в сачок или вдребезги
+  for (const f of s.falling) {
+    if (f.step < STEPS - 1) {
+      falling.push({ ...f, step: f.step + 1 });
       continue;
     }
-    // край жёлоба: в сачок или на землю
-    if (r.chute === s.pos) {
-      const rar = RARITIES[r.item.rarity];
+    if (f.lane === s.pos) {
+      const rar = RARITIES[f.item.rarity];
       score += rar.points * level;
       coins += rar.coins;
       caughtTotal++;
-      caught[r.item.id] = (caught[r.item.id] || 0) + 1;
-      const first = !known.has(r.item.id);
-      known.add(r.item.id);
-      events.push({ t: "catch", item: r.item, chute: r.chute, first });
+      caughtAt = s.tick + 1;
+      caught[f.item.id] = (caught[f.item.id] || 0) + 1;
+      const first = !known.has(f.item.id);
+      known.add(f.item.id);
+      events.push({ t: "catch", item: f.item, lane: f.lane, first });
       if (caughtTotal % PER_LEVEL === 0) {
         level++;
         events.push({ t: "level", level });
       }
     } else {
       lives--;
-      broken = { item: r.item, chute: r.chute, tick: s.tick };
-      events.push({ t: "miss", item: r.item, chute: r.chute });
+      broken = { item: f.item, lane: f.lane, tick: s.tick + 1 };
+      events.push({ t: "miss", item: f.item, lane: f.lane });
     }
   }
 
-  // новая вещичка — на свободный жёлоб, по возможности не тот же, что в прошлый раз
+  // 2. облачка: из прошлых выпадают вещички, старые тают
+  const clouds: Cloud[] = [];
+  for (const c of s.clouds) {
+    if (c.item) {
+      falling.push({ uid: uid++, item: c.item, lane: c.lane, step: 0 });
+      clouds.push({ ...c, item: null });
+    } else if (s.tick + 1 - c.born < 4) clouds.push(c);
+  }
+
+  // 3. новое облачко — там, куда искатель успеет дойти к приземлению
   sinceSpawn++;
-  if (lives > 0 && rolling.length < maxRolling(level) && sinceSpawn >= spawnGap(level)) {
-    const free = ([0, 1, 2, 3] as Chute[]).filter((c) => !rolling.some((r) => r.chute === c && r.step < 2));
-    const options = free.length > 1 ? free.filter((c) => c !== lastChute) : free;
+  const inAir = falling.length + clouds.filter((c) => c.item).length;
+  if (lives > 0 && inAir < maxFalling(level) && sinceSpawn >= spawnGap(level)) {
+    const reach = REACH * sinceSpawn;
+    const options = Array.from({ length: LANES }, (_, i) => i).filter(
+      (l) => Math.abs(l - lastLane) <= reach && !clouds.some((c) => c.lane === l) && !falling.some((f) => f.lane === l && f.step < 2),
+    );
     if (options.length) {
-      const chute = options[Math.floor(rnd() * options.length)];
-      rolling.push({ uid: uid++, item: rollItem(s.detector, level, rnd), chute, step: 0 });
-      lastChute = chute;
+      const lane = options[Math.floor(rnd() * options.length)];
+      clouds.push({ uid: uid++, lane, born: s.tick + 1, item: rollItem(s.detector, level, rnd) });
+      events.push({ t: "spawn", lane });
+      lastLane = lane;
       sinceSpawn = 0;
     }
   }
@@ -173,7 +212,8 @@ export function step(s: GameState, rnd = Math.random): GameState {
   return {
     ...s,
     phase: over ? "over" : "play",
-    rolling: over ? [] : rolling,
+    falling: over ? [] : falling,
+    clouds: over ? [] : clouds,
     score,
     coins,
     lives: Math.max(0, lives),
@@ -181,9 +221,10 @@ export function step(s: GameState, rnd = Math.random): GameState {
     caughtTotal,
     caught,
     broken,
+    caughtAt,
     tick: s.tick + 1,
     sinceSpawn,
-    lastChute,
+    lastLane,
     uid,
     events,
   };
