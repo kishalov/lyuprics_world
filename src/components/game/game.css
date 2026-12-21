@@ -40,7 +40,7 @@
 .device-small { padding: 6px 16px 7px; cursor: pointer; font-family: var(--hand); font-size: 16px; color: #fff; background: rgba(28, 25, 23, .35); border: 2px solid var(--ink); border-radius: 999px; }
 .device-small:hover { background: rgba(28, 25, 23, .55); }
 
-.toasts { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.toasts { position: absolute; left: 50%; top: 15%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .toast-new { display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 6px; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
   animation: toastIn .35s cubic-bezier(.3, 1.6, .5, 1); white-space: nowrap; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.9); } }
@@ -124,4 +124,21 @@
   .device-btns i { font-size: 18px; }
   .device-row > .device-btns:first-child { padding-left: 6px; }
   .device-row > .device-btns:last-child { padding-right: 6px; }
+}
+
+/* ---------- влево-вправо ---------- */
+.device-row { display: block; }
+.device-pad { display: flex; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 0 8px; }
+.device-pad button { flex: 0 1 180px; height: 70px; display: grid; place-items: center; padding: 0; cursor: pointer; background: #2b2826; border: var(--line) solid var(--ink); border-radius: 999px;
+  box-shadow: 0 6px 0 var(--ink), inset 0 -6px 0 rgba(0, 0, 0, .35); touch-action: none; -webkit-touch-callout: none; transition: transform .06s, box-shadow .06s; }
+.device-pad button:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--ink), inset 0 -2px 0 rgba(0, 0, 0, .35); }
+.device-pad svg { width: 34px; height: 34px; fill: none; stroke: #f6d55c; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.hero { transition: transform .09s linear; }
+.layer { transition: transform .35s cubic-bezier(.3, .8, .3, 1); }
+.cloud-new { animation: cloudIn .25s cubic-bezier(.3, 1.6, .5, 1); transform-box: fill-box; transform-origin: center; }
+@keyframes cloudIn { from { opacity: 0; scale: .5; } }
+.cloud-old { opacity: .45; transition: opacity .3s; }
+@media (max-width: 600px) {
+  .device-row { display: block; }
+  .device-pad button { height: 78px; flex: 1; }
 }
