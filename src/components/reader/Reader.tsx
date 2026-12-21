@@ -44,6 +44,7 @@ const FONTS = {
   literata: { name: "Литерата", css: "'Literata', Georgia, serif" },
   ptserif: { name: "PT Serif", css: "'PT Serif', Georgia, serif" },
   inter: { name: "Inter", css: "'Inter', system-ui, sans-serif" },
+  lyupriki: { name: "Люприки", css: "'Lyupriki Text', 'Inter', system-ui, sans-serif" },
 } as const;
 type FontKey = keyof typeof FONTS;
 
@@ -148,7 +149,9 @@ export default function Reader({ story }: { story: ReaderStory }) {
   useLayoutEffect(() => {
     const saved = load<Partial<Settings>>(SET_KEY);
     const next = { ...deviceDefaults(), ...(saved || {}) };
-    if (!(next.font in FONTS)) next.font = (next.font as string) === "nunito" ? "inter" : DEFAULTS.font; // шрифты, которых больше нет
+    // шрифты, которых больше нет: «Нунито» → Inter, «Рукописный» → «Люприки»
+    const old = next.font as string;
+    if (!(next.font in FONTS)) next.font = old === "nunito" ? "inter" : old === "neucha" ? "lyupriki" : DEFAULTS.font;
     setS(next);
     const pos = load<{ p: number }>(posKey(story.slug));
     restoreRef.current = pos && pos.p > 0 && pos.p < total ? pos.p : 0;
