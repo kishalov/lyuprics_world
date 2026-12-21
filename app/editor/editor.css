@@ -299,3 +299,4 @@
   color: var(--ink2); background: rgba(255, 255, 255, .55); border: 2.5px dashed rgba(28, 25, 23, .4); border-radius: 10px; font: 700 12.5px/1.35 var(--body); }
 .ed-gal-add b { font-family: var(--hand); font-size: 36px; font-weight: 400; line-height: .8; color: var(--ink); }
 .ed-gal-add:hover { background: #fdf3c8; }
+@media (max-width: 560px) { .ed-tabs { flex-wrap: nowrap; } .ed-tabs button { flex: 1; padding: 4px 6px 5px; font-size: 15px; } }

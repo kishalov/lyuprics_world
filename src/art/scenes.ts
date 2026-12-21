@@ -60,7 +60,7 @@ export function drawVillage(): string {
     ${house(330,540,'a')}${house(800,425,'b')}${house(1230,560,'c')}${house(1010,815,'d',false)}
   </g>
   <g class="ink" stroke="${INK}">${smoke(389,294)}${smoke(830,193)}${smoke(1212,352)}</g>
-  <g font-family="Neucha, cursive" fill="${INK}" text-anchor="middle">
+  <g font-family="Lyupriki, Inter, sans-serif" fill="${INK}" text-anchor="middle">
     <text x="614" y="440" font-size="19">к Болоту</text><text x="728" y="478" font-size="19">к Рынку</text>
     <text x="800" y="90" font-size="58">Деревня Кружье</text>
     <path d="M560 112 Q800 140 1040 112" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/>

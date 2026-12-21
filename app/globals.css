@@ -12,8 +12,17 @@
   --grass: #d9eab4; /* фон сайта; рисунок травы — public/grass.svg (scripts/build-grass.mjs) */
   --glow: rgba(224, 96, 79, 0.28);
   --line: 2.5px;
-  --hand: "Neucha", "Comic Sans MS", cursive;
-  --body: "Nunito", system-ui, sans-serif;
+  /* заголовки — фирменный «Люприки Блэк» (public/fonts), текст — Inter из Google Fonts */
+  --hand: "Lyupriki", "Inter", system-ui, sans-serif;
+  --body: "Inter", system-ui, sans-serif;
+}
+@font-face {
+  font-family: "Lyupriki";
+  src: url("/fonts/lyupriki-black.woff2") format("woff2");
+  /* один жирный начертание на все веса — чтобы браузер не «дожирнял» его сам */
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--grass) url(/grass.svg) repeat; background-size: 240px 240px; color: var(--ink); font-family: var(--body); -webkit-tap-highlight-color: transparent; }
