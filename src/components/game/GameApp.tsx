@@ -103,7 +103,42 @@ function useClock(ms: number) {
   return n;
 }
 
-function Hero({ pos, happy, over = false }: { pos: Spot; happy: boolean; over?: boolean }) {
+/* Детектор на поясе. В каждом кадре Дусоча на поясе есть коричневая петелька —
+   BELT хранит её центр (в пикселях холста 480×600), посчитан по рисункам.
+   Кадры детектора выровнены так, что розовая точка художника (место крепления)
+   стоит в BELT_DOT их холста 144×144; сама точка из кадров убрана. */
+const BELT: Record<string, [number, number]> = {
+  "catch-1": [154, 390], "catch-2": [154, 390], "catch-top-1": [194, 361], "catch-top-2": [194, 361],
+  "fail-1": [152, 341], "fail-2": [150, 340], "fail-3": [150, 339], "fail-4": [149, 339],
+  "idle-1": [154, 390], "idle-2": [154, 390], "idle-3": [153, 391], "idle-4": [152, 391],
+  "idle-top-1": [198, 361], "idle-top-2": [196, 362], "idle-top-3": [194, 361], "idle-top-4": [194, 362],
+};
+const BELT_SIZE = 144;
+const BELT_DOT: [number, number] = [64, 28];
+/** анимации детекторов на поясе; детектор без рисунка на поясе не показывается */
+const BELT_ART: Partial<Record<string, { frames: string[]; ms: number }>> = {
+  pishchalka: { frames: Array.from({ length: 18 }, (_, i) => `/game/belt/pishchalka-${i + 1}.webp`), ms: 100 },
+};
+
+function BeltDetector({ detectorId, heroFrame }: { detectorId: string; heroFrame: string }) {
+  const art = BELT_ART[detectorId];
+  const n = useClock(art?.ms ?? 1000);
+  const key = heroFrame.split("/").pop()!.replace(".webp", "");
+  const pt = BELT[key];
+  if (!art || !pt) return null;
+  const cur = art.frames[n % art.frames.length];
+  const x = HERO_X + (pt[0] - BELT_DOT[0]) / 4;
+  const y = 294 - HERO_H + (pt[1] - BELT_DOT[1]) / 4;
+  return (
+    <>
+      {art.frames.map((src) => (
+        <image key={src} href={src} x={x} y={y} width={BELT_SIZE / 4} height={BELT_SIZE / 4} opacity={src === cur ? 1 : 0} />
+      ))}
+    </>
+  );
+}
+
+function Hero({ pos, happy, over = false, detectorId }: { pos: Spot; happy: boolean; over?: boolean; detectorId: string }) {
   const left = isLeft(pos);
   const up = isUp(pos);
   const idleN = useClock(IDLE_MS);
@@ -117,6 +152,7 @@ function Hero({ pos, happy, over = false }: { pos: Spot; happy: boolean; over?: 
       {ALL_FRAMES.map((src) => (
         <image key={src} href={src} x={HERO_X} y={294 - HERO_H} width={HERO_W} height={HERO_H} opacity={src === cur ? 1 : 0} />
       ))}
+      <BeltDetector detectorId={detectorId} heroFrame={cur} />
     </g>
   );
 }
@@ -500,7 +536,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           </g>
         )}
 
-        {s?.phase !== "over" && <Hero pos={pos} happy={happy} />}
+        {s?.phase !== "over" && <Hero pos={pos} happy={happy} detectorId={detector.id} />}
 
         {/* табло */}
         <rect x="0" y="0" width={W} height="36" fill="#e9efd6" opacity=".7" />
@@ -571,7 +607,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           </g>
         )}
         {/* после проигрыша Дусоч стоит поверх затемнения — чтобы было видно, как он грустит */}
-        {s?.phase === "over" && <Hero pos={pos} happy={false} over />}
+        {s?.phase === "over" && <Hero pos={pos} happy={false} over detectorId={detector.id} />}
       </svg>
     );
   })();
