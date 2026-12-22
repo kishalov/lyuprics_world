@@ -5,9 +5,9 @@ import { entryUrl, getEntry } from "@/data/encyclopedia";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
-  title: "Лови вещички",
+  title: "Охота за вещичками",
   description: "Мини-игра в духе «Ну, погоди!»: ловите вещички мира люприков, собирайте коллекцию и покупайте детекторы получше.",
-  path: "/game",
+  path: "/games/okhota",
 });
 
 export default function GamePage() {
@@ -19,10 +19,10 @@ export default function GamePage() {
   }
   return (
     <div className="site">
-      <SiteHeader />
+      <SiteHeader active="games" />
       <main className="site-main">
         <div className="page-title">
-          <h1>Лови вещички</h1>
+          <h1>Охота за вещичками</h1>
           <p>Вещички сыплются из аномальных облачков — ловите их чемоданом, собирайте коллекцию и копите монетки на детектор получше.</p>
         </div>
         <GameApp links={links} />

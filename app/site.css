@@ -324,3 +324,27 @@ dialog.entry::backdrop { background: rgba(251, 248, 241, .72); backdrop-filter: 
   .gallery-full { padding: 56px 8px; }
   .gallery-full .gallery-arrow { top: auto; bottom: 16px; }
 }
+
+/* ---------- страница игр ---------- */
+.games-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+.games-card { display: flex; flex-direction: column; height: 100%; overflow: hidden; color: var(--ink); text-decoration: none; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px;
+  box-shadow: 0 6px 0 var(--ink); transition: transform .25s cubic-bezier(.3, 1.6, .5, 1), box-shadow .25s; }
+.games-card:hover, .games-card:focus-visible { transform: translateY(-4px); box-shadow: 0 10px 0 var(--ink); outline: none; }
+.games-pic { display: grid; place-items: center; height: 200px; background: linear-gradient(#c9b8ea, #f3cfd6 60%, #fbe6c8); border-bottom: var(--line) solid var(--ink); }
+.games-pic img { height: 180px; width: auto; }
+.games-stub { width: 100%; height: 100%; background:
+  linear-gradient(160deg, transparent 55%, #f7f3ea 55.5%) ,
+  radial-gradient(circle at 78% 30%, #fff4d6 0 34px, transparent 35px); }
+.games-text { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 20px; }
+.games-text b { font-family: var(--hand); font-weight: 400; font-size: 26px; line-height: 1.1; }
+.games-text span { font-size: 15px; color: var(--ink2); }
+
+/* в шапке пять разделов: подписи прячем раньше, на узких экранах — и название сайта */
+@media (max-width: 920px) {
+  .site-head .site-nav span { display: none; }
+  .site-head .site-nav a { padding: 6px; }
+}
+@media (max-width: 440px) {
+  .site-head .brand { font-size: 0; gap: 0; }
+  .site-head .site-nav { gap: 6px; }
+}
