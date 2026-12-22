@@ -21,7 +21,17 @@ const W = 480, H = 300;
 /** облачка: два выше ближе к середине (0, 2), два ниже по краям (1, 3) */
 const CLOUD: Record<Spot, [number, number]> = { 0: [128, 56], 1: [46, 112], 2: [352, 56], 3: [434, 112] };
 /** где чемодан ловит вещичку у каждого облачка */
-const CATCH: Record<Spot, [number, number]> = { 0: [196, 164], 1: [180, 222], 2: [284, 164], 3: [300, 222] };
+/* Дусоч рисуется на холсте 480×600, на экране — в 4 раза меньше (120×150), ногами на земле по центру.
+   Точки, куда влетает вещичка, — проём чемодана на рисунках (top ≈ (345, 75), низ ≈ (290, 305) холста). */
+const HERO_W = 120, HERO_H = 150;
+const HERO_X = 240 - HERO_W / 2;
+const fromArt = (x: number, y: number, left: boolean): [number, number] => {
+  const sx = HERO_X + x / 4;
+  return [left ? 480 - sx : sx, 294 - HERO_H + y / 4];
+};
+const CATCH: Record<Spot, [number, number]> = {
+  0: fromArt(345, 75, true), 1: fromArt(290, 305, true), 2: fromArt(345, 75, false), 3: fromArt(290, 305, false),
+};
 /** Где вещичка на шаге k: от облачка к чемодану, с ускорением, как при падении */
 const at = (sp: Spot, k: number): [number, number] => {
   const [cx, cy] = CLOUD[sp];
@@ -71,69 +81,39 @@ function useBeeper(on: boolean) {
 }
 
 /* ---------- искатель с чемоданом и детектором (временный рисунок — заменится на настоящего героя) ---------- */
-// Дусоч — временный рисунок по его листу персонажа (заменится рисунками художника)
-const DUS = { skin: "#b4c0c8", hair: "#6b3f22", sweater: "#2c4255", gold: "#f2b33d", dark: "#3a2a22", ink: "#1c1917" };
-function Hero({ pos, happy, sad, detectorColor }: { pos: Spot; happy: boolean; sad: boolean; detectorColor: string }) {
+// Дусоч — кадры художника из public/game/dusoch (смотрит вправо; влево — зеркально)
+const FRAMES = {
+  idle: [1, 2, 3, 4].map((n) => `/game/dusoch/idle-${n}.webp`),
+  idleTop: [1, 2, 3, 4].map((n) => `/game/dusoch/idle-top-${n}.webp`),
+  catch: [1, 2].map((n) => `/game/dusoch/catch-${n}.webp`),
+  catchTop: [1, 2].map((n) => `/game/dusoch/catch-top-${n}.webp`),
+};
+const ALL_FRAMES = [...FRAMES.idle, ...FRAMES.idleTop, ...FRAMES.catch, ...FRAMES.catchTop];
+const IDLE_MS = 170; // ~6 кадров в секунду — дыхание
+const CATCH_MS = 100; // 10 кадров в секунду — радость от поимки
+
+function useClock(ms: number) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setN((v) => v + 1), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return n;
+}
+
+function Hero({ pos, happy }: { pos: Spot; happy: boolean }) {
   const left = isLeft(pos);
   const up = isUp(pos);
-  const [px, py] = CATCH[pos];
-  const shoulder: [number, number] = [left ? 227 : 253, 234];
-  // рука с детектором — с другой стороны, за спиной
-  const back: [number, number] = [left ? 253 : 227, 236];
-  const other: [number, number] = [left ? 266 : 214, 262];
-  const arm = (from: [number, number], to: [number, number]) => (
-    <>
-      <path d={`M${from[0]} ${from[1]} L${to[0]} ${to[1]}`} stroke={DUS.ink} strokeWidth="7.5" strokeLinecap="round" />
-      <path d={`M${from[0]} ${from[1]} L${to[0]} ${to[1]}`} stroke={DUS.sweater} strokeWidth="4.5" strokeLinecap="round" />
-      <circle cx={to[0]} cy={to[1]} r="3.6" fill={DUS.skin} stroke={DUS.ink} strokeWidth="1.6" />
-    </>
-  );
+  const idleN = useClock(IDLE_MS);
+  const catchN = useClock(CATCH_MS);
+  const set = happy ? (up ? FRAMES.catchTop : FRAMES.catch) : up ? FRAMES.idleTop : FRAMES.idle;
+  const cur = set[(happy ? catchN : idleN) % set.length];
+  // все кадры лежат в документе сразу — так они загружаются заранее и не мигают при смене
   return (
-    <g className="hero">
-      {/* рука с детектором */}
-      {arm(back, other)}
-      <g transform={`translate(${other[0]} ${other[1]})`}>
-        <path d="M0 -2 L0 -14" stroke={DUS.ink} strokeWidth="2" />
-        <circle cx="0" cy="-16" r="3" fill={detectorColor} stroke={DUS.ink} strokeWidth="1.4" className="det-lamp" />
-        <rect x="-6" y="0" width="12" height="15" rx="3" fill="#fffdf6" stroke={DUS.ink} strokeWidth="2" />
-      </g>
-      {/* тело: нарисовано лицом влево, вправо — зеркально */}
-      <g transform={`translate(240 0) scale(${left ? 1 : -1} 1) translate(-240 0)`}>
-        {/* ноги и ботинки */}
-        <rect x="230" y="256" width="6" height="32" fill={DUS.dark} stroke={DUS.ink} strokeWidth="1.4" />
-        <rect x="244" y="256" width="6" height="32" fill={DUS.dark} stroke={DUS.ink} strokeWidth="1.4" />
-        <path d="M225 294 q0 -8 6 -8 h6 v8z" fill={DUS.hair} stroke={DUS.ink} strokeWidth="1.6" strokeLinejoin="round" />
-        <path d="M239 294 q0 -8 6 -8 h6 v8z" fill={DUS.hair} stroke={DUS.ink} strokeWidth="1.6" strokeLinejoin="round" />
-        {/* свитер */}
-        <path d="M229 226 C221 228 219 236 219 246 L220 262 L260 262 L261 246 C261 236 259 228 251 226 Z" fill={DUS.sweater} stroke={DUS.ink} strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M221 257 L259 257" stroke={DUS.gold} strokeWidth="2" />
-        <rect x="229" y="219" width="22" height="10" rx="5" fill={DUS.sweater} stroke={DUS.ink} strokeWidth="2" />
-        <path d="M231 225 q9 3 18 0" fill="none" stroke={DUS.gold} strokeWidth="1.8" />
-        {/* голова, ухо, кудри */}
-        <ellipse cx="240" cy="207" rx="12" ry="12.5" fill={DUS.skin} stroke={DUS.ink} strokeWidth="2.2" />
-        <g fill={DUS.hair} stroke={DUS.ink} strokeWidth="1.6">
-          <circle cx="254" cy="208" r="6" />
-          <circle cx="255" cy="198" r="7" />
-          <circle cx="249" cy="190" r="8.5" />
-          <circle cx="239" cy="187" r="9" />
-          <circle cx="229" cy="192" r="8" />
-          <circle cx="226" cy="200" r="5.5" />
-          <circle cx="234" cy="196" r="6" />
-          <circle cx="245" cy="197" r="6.5" />
-        </g>
-        <path d="M254 206 L271 197 L256 213 Z" fill={DUS.skin} stroke={DUS.ink} strokeWidth="1.8" strokeLinejoin="round" />
-        <circle cx="231" cy={up ? 206 : 210} r="1.9" fill={DUS.ink} />
-        <path d={happy ? "M230 214 q3 3 6 0" : sad ? "M230 216 q3 -3 6 0" : "M231 215 l4 0"} fill="none" stroke={DUS.ink} strokeWidth="1.5" strokeLinecap="round" />
-      </g>
-      {/* рука с чемоданом — спереди */}
-      {arm(shoulder, [px + (left ? 10 : -10), py + 6])}
-      {/* открытый чемодан: крышка откинута, ловит сверху */}
-      <g transform={`translate(${px} ${py})`} className={happy ? "case-hit" : undefined}>
-        <path d={`M${left ? 17 : -17} 2 L${left ? 22 : -22} -16 L${left ? -12 : 12} -16 L${left ? -17 : 17} 2Z`} fill="#9a5e48" stroke={DUS.ink} strokeWidth="2.2" strokeLinejoin="round" />
-        <rect x="-18" y="2" width="36" height="20" rx="3" fill="#7b4a3c" stroke={DUS.ink} strokeWidth="2.2" />
-        <path d="M-18 6 h5 v-4 M18 6 h-5 v-4 M-18 18 h5 v4 M18 18 h-5 v4" fill="none" stroke={DUS.gold} strokeWidth="2.2" />
-        <path d="M-2 9 h4 v3 h3 v4 h-3 v3 h-4 v-3 h-3 v-4 h3z" fill={DUS.gold} stroke={DUS.ink} strokeWidth=".9" />
-      </g>
+    <g className="hero" transform={left ? "translate(480 0) scale(-1 1)" : undefined}>
+      {ALL_FRAMES.map((src) => (
+        <image key={src} href={src} x={HERO_X} y={294 - HERO_H} width={HERO_W} height={HERO_H} opacity={src === cur ? 1 : 0} />
+      ))}
     </g>
   );
 }
@@ -382,7 +362,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           </g>
         )}
 
-        <Hero pos={pos} happy={happy} sad={!!brokenNow || s?.phase === "over"} detectorColor={RARITIES[detector.maxRarity].color} />
+        <Hero pos={pos} happy={happy} />
         <path d={`M0 ${GROUND + 1} L${W} ${GROUND + 1}`} stroke="#1c1917" strokeWidth="2.5" />
         <Foreground shift={shift} />
 
