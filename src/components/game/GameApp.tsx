@@ -19,7 +19,7 @@ type Toast = { id: number; item?: GameItem; title: string; text: string };
 /* ---------- экран: геометрия (480 × 300; художнику — то же × 4) ---------- */
 const W = 480, H = 300;
 /** облачка: два выше ближе к середине (0, 2), два ниже по краям (1, 3) */
-const CLOUD: Record<Spot, [number, number]> = { 0: [128, 56], 1: [46, 112], 2: [352, 56], 3: [434, 112] };
+const CLOUD: Record<Spot, [number, number]> = { 0: [126, 70], 1: [50, 122], 2: [354, 70], 3: [430, 122] };
 /** где чемодан ловит вещичку у каждого облачка */
 /* Дусоч рисуется на холсте 480×600, на экране — в 4 раза меньше (120×150), ногами на земле по центру.
    Точки, куда влетает вещичка, — проём чемодана на рисунках (top ≈ (345, 75), низ ≈ (290, 305) холста). */
@@ -126,8 +126,9 @@ function Hero({ pos, happy, over = false }: { pos: Spot; happy: boolean; over?: 
    Места без рисунка пока показывают временное облачко. */
 const CLOUD_ART: Partial<Record<Spot, { frames: string[]; ms: number; glow: string }>> = {
   0: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/storm-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // грозовое
+  1: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/rain-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // дождевое
 };
-const CLOUD_W = 66, CLOUD_H = 44; // на экране игры (на холсте 1920×1200 — 264×176)
+const CLOUD_W = 90, CLOUD_H = 60; // на экране игры = холст 360×240 один к одному (на экране 1920×1200 — 360×240)
 const GLOW_DEFAULT = "#fff3b0";
 
 function CloudArt({ frames, ms }: { frames: string[]; ms: number }) {
@@ -156,7 +157,7 @@ function CloudGlow({ glowKey, color, front }: { glowKey: number; color: string; 
           <stop offset="1" stopColor={color} stopOpacity="0" />
         </radialGradient>
       </defs>
-      <ellipse cx="0" cy="-2" rx={front ? 34 : 56} ry={front ? 22 : 40} fill={`url(#${id})`} />
+      <ellipse cx="0" cy="-2" rx={front ? 46 : 74} ry={front ? 30 : 52} fill={`url(#${id})`} />
     </g>
   );
 }
@@ -171,7 +172,7 @@ const Cloud = ({ spot, x, y, puff, flip, glowKey }: { spot: Spot; x: number; y: 
         {art ? (
           <CloudArt frames={art.frames} ms={art.ms} />
         ) : (
-          <g transform={`scale(${flip ? -1 : 1} 1)`}>
+          <g transform={`scale(${(flip ? -1 : 1) * 1.36} 1.36)`}>
             <path d="M-30 10 q-7 -15 9 -18 q3 -15 20 -11 q11 -11 24 2 q15 0 11 15 q7 11 -7 13 l-51 0 q-11 0 -6 -1z" fill="#e7defa" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
             <path d="M-9 0 l3 -3 l3 3 l-3 3z M9 4 l2 -2 l2 2 l-2 2z" fill="#8b5cf6" opacity=".8" />
           </g>
