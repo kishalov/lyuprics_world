@@ -2,24 +2,26 @@
    ИГРА «ЛОВИ ВЕЩИЧКИ»: правила. Чистая логика без React и экрана —
    её легко менять и проверять.
 
-   Искатель ходит по земле влево-вправо между LANES местами. В небе то тут,
-   то там появляются облачка; из облачка падает вещичка — шагами, как в
-   электронных играх. Когда она долетает до земли, искатель должен стоять
-   под ней — тогда вещичка в сачке. Не успел — разбилась, минус жизнь.
-   Чем дальше, тем быстрее шаги, чаще облачка и выше шанс редких вещичек.
+   Как в «Ну, погоди!»: искатель стоит посередине и подставляет чемодан
+   к одному из четырёх облачков — два ниже по краям, два выше ближе к
+   середине. Из облачков падают вещички, шагами, как в электронных играх.
+   На последнем шаге чемодан должен быть у этого облачка — тогда вещичка
+   поймана. Не успел — разбилась, минус жизнь.
+   Чем дальше, тем быстрее шаги, чаще вещички и выше шанс редких.
    ===================================================================== */
 
 import { ITEMS, RARITIES, type Detector, type GameItem, type Rarity } from "./items";
 
-/** сколько мест по горизонтали */
-export const LANES = 5;
-/** сколько шагов падает вещичка от облачка до сачка */
-export const STEPS = 6;
+/** 0 — слева сверху, 1 — слева снизу, 2 — справа сверху, 3 — справа снизу */
+export type Spot = 0 | 1 | 2 | 3;
+export const SPOTS: Spot[] = [0, 1, 2, 3];
+export const isLeft = (s: Spot) => s === 0 || s === 1;
+export const isUp = (s: Spot) => s === 0 || s === 2;
+/** сколько шагов летит вещичка от облачка до чемодана */
+export const STEPS = 5;
 export const LIVES = 3;
 /** сколько поймать, чтобы перейти на следующий уровень */
 export const PER_LEVEL = 8;
-/** сколько мест искатель точно успевает пройти за один шаг игры — от этого зависит, где можно появиться следующей вещичке */
-const REACH = 2;
 
 /* ---------- бонусы ---------- */
 export type Bonus = "magnet";
@@ -36,38 +38,27 @@ export interface Falling {
   /** вещичка — или null, если падает бонус */
   item: GameItem | null;
   bonus: Bonus | null;
-  lane: number;
-  /** 0 … STEPS-1 — высота падения */
+  /** из какого облачка и к какому месту чемодана летит */
+  spot: Spot;
+  /** 0 … STEPS-1 — где на пути */
   step: number;
-}
-
-/** Облачко в небе: появляется на шаг раньше вещички и тает через пару шагов после */
-export interface Cloud {
-  uid: number;
-  lane: number;
-  /** шаг игры, когда появилось */
-  born: number;
-  /** что из него выпадет (пока не выпало): вещичка или бонус */
-  item: GameItem | null;
-  bonus: Bonus | null;
+  /** магнит перетянул её к другому месту — для плавного полёта на экране */
+  pulled?: boolean;
 }
 
 export type GameEvent =
-  | { t: "spawn"; lane: number }
-  | { t: "catch"; item: GameItem; lane: number; first: boolean; magnet: boolean }
-  | { t: "bonus"; bonus: Bonus; lane: number }
-  | { t: "miss"; item: GameItem; lane: number }
+  | { t: "spawn"; spot: Spot }
+  | { t: "catch"; item: GameItem; spot: Spot; first: boolean; magnet: boolean }
+  | { t: "bonus"; bonus: Bonus; spot: Spot }
+  | { t: "miss"; item: GameItem; spot: Spot }
   | { t: "level"; level: number }
   | { t: "over" };
 
 export interface GameState {
   phase: "play" | "over";
-  /** где стоит искатель: 0 … LANES-1 */
-  pos: number;
-  /** куда смотрит — для рисунка */
-  facing: -1 | 1;
+  /** куда поднят чемодан */
+  pos: Spot;
   falling: Falling[];
-  clouds: Cloud[];
   score: number;
   coins: number;
   lives: number;
@@ -76,9 +67,11 @@ export interface GameState {
   /** пойманное за эту игру: id → сколько */
   caught: Record<string, number>;
   /** что разбилось последним — для картинки на экране */
-  broken: { item: GameItem; lane: number; tick: number } | null;
+  broken: { item: GameItem; spot: Spot; tick: number } | null;
   /** когда последний раз поймал — для радостной позы */
   caughtAt: number;
+  /** когда из какого облачка последний раз что-то выпало — облачко «пыхает» */
+  puffAt: Record<Spot, number>;
   /** игровое время, мс (на паузе не идёт) */
   time: number;
   /** до какого момента игрового времени работает магнит */
@@ -87,7 +80,7 @@ export interface GameState {
   lastMagnetTick: number;
   tick: number;
   sinceSpawn: number;
-  lastLane: number;
+  lastSpot: Spot | -1;
   uid: number;
   detector: Detector;
   /** что уже есть в коллекции — чтобы отметить «новая вещичка!» */
@@ -96,13 +89,10 @@ export interface GameState {
 }
 
 export function newGame(detector: Detector, known: Iterable<string>): GameState {
-  const mid = Math.floor(LANES / 2);
   return {
     phase: "play",
-    pos: mid,
-    facing: 1,
+    pos: 1,
     falling: [],
-    clouds: [],
     score: 0,
     coins: 0,
     lives: LIVES,
@@ -111,12 +101,13 @@ export function newGame(detector: Detector, known: Iterable<string>): GameState 
     caught: {},
     broken: null,
     caughtAt: -9,
+    puffAt: { 0: -9, 1: -9, 2: -9, 3: -9 },
     time: 0,
     magnetUntil: 0,
     lastMagnetTick: -99,
     tick: 0,
     sinceSpawn: 99,
-    lastLane: mid,
+    lastSpot: -1,
     uid: 1,
     detector,
     known: new Set(known),
@@ -124,12 +115,12 @@ export function newGame(detector: Detector, known: Iterable<string>): GameState 
   };
 }
 
-/** Длительность шага, мс: с 600 до 200 */
-export const stepMs = (s: GameState) => Math.max(200, 600 - (s.level - 1) * 40);
-/** Сколько вещичек сразу может быть в воздухе */
-const maxFalling = (level: number) => Math.min(5, 1 + Math.floor((level + 1) / 2));
-/** Через сколько шагов может появиться следующее облачко */
-const spawnGap = (level: number) => Math.max(1, 3 - Math.floor(level / 3));
+/** Длительность шага, мс: с 650 до 210 */
+export const stepMs = (s: GameState) => Math.max(210, 650 - (s.level - 1) * 42);
+/** Сколько вещичек сразу может лететь */
+const maxFalling = (level: number) => Math.min(4, 1 + Math.floor((level + 1) / 2));
+/** Через сколько шагов появляется новая */
+const spawnGap = (level: number) => Math.max(2, 4 - Math.floor(level / 3));
 
 /** Базовые шансы редкостей; с уровнем редкие становятся чаще */
 const BASE: Record<Rarity, number> = { 1: 60, 2: 28, 3: 11, 4: 4, 5: 1.2 };
@@ -166,44 +157,43 @@ export const magnetOn = (s: GameState) => s.time < s.magnetUntil;
 /** Сколько магниту осталось, 0…1 */
 export const magnetLeft = (s: GameState) => Math.max(0, Math.min(1, (s.magnetUntil - s.time) / MAGNET_MS));
 
-/** Шаг влево (-1) или вправо (+1) */
-export function walk(s: GameState, dir: -1 | 1): GameState {
-  if (s.phase !== "play") return s;
-  const pos = Math.max(0, Math.min(LANES - 1, s.pos + dir));
-  return pos === s.pos && s.facing === dir ? s : { ...s, pos, facing: dir };
+/** Поднять чемодан к облачку */
+export function move(s: GameState, pos: Spot): GameState {
+  if (s.phase !== "play" || s.pos === pos) return s;
+  return { ...s, pos };
 }
 
 /** Один шаг игры */
 export function step(s: GameState, rnd = Math.random): GameState {
   if (s.phase !== "play") return s;
   const events: GameEvent[] = [];
-  let { score, coins, lives, level, caughtTotal, broken, caughtAt, uid, sinceSpawn, lastLane, magnetUntil, lastMagnetTick } = s;
+  let { score, coins, lives, level, caughtTotal, broken, caughtAt, uid, sinceSpawn, lastSpot, magnetUntil, lastMagnetTick } = s;
   const time = s.time + stepMs(s);
-  /** магнит работал в этот шаг: всё падающее тянется к искателю и попадает в чемодан */
+  /** магнит работал в этот шаг: всё летящее тянется к чемодану */
   const pulling = s.time < s.magnetUntil;
   const caught = { ...s.caught };
+  const puffAt = { ...s.puffAt };
   const known = s.known;
   const falling: Falling[] = [];
 
-  // 1. падающие вещички — на шаг ниже; у земли — в сачок или вдребезги
+  // 1. летящее — на шаг дальше; у чемодана — поймано или вдребезги
   for (const f of s.falling) {
     if (f.step < STEPS - 1) {
-      // магнит: вещички на лету сдвигаются к искателю — до двух мест за шаг
-      const d = s.pos - f.lane;
-      const lane = pulling && f.item ? f.lane + Math.sign(d) * Math.min(2, Math.abs(d)) : f.lane;
-      falling.push({ ...f, lane, step: f.step + 1 });
+      // магнит: вещички на лету сворачивают к чемодану
+      const redirect = pulling && f.item && f.spot !== s.pos;
+      falling.push({ ...f, spot: redirect ? s.pos : f.spot, step: f.step + 1, pulled: f.pulled || !!redirect });
       continue;
     }
     if (f.bonus) {
       // бонус: поймал — включился; не поймал — просто пропал, жизнь не теряется
-      if (f.lane === s.pos) {
+      if (f.spot === s.pos) {
         magnetUntil = time + MAGNET_MS;
-        events.push({ t: "bonus", bonus: f.bonus, lane: f.lane });
+        events.push({ t: "bonus", bonus: f.bonus, spot: f.spot });
       }
       continue;
     }
     if (!f.item) continue;
-    if (f.lane === s.pos || pulling) {
+    if (f.spot === s.pos || pulling) {
       const rar = RARITIES[f.item.rarity];
       score += rar.points * level;
       coins += rar.coins;
@@ -212,44 +202,33 @@ export function step(s: GameState, rnd = Math.random): GameState {
       caught[f.item.id] = (caught[f.item.id] || 0) + 1;
       const first = !known.has(f.item.id);
       known.add(f.item.id);
-      events.push({ t: "catch", item: f.item, lane: s.pos, first, magnet: pulling && f.lane !== s.pos });
+      events.push({ t: "catch", item: f.item, spot: s.pos, first, magnet: pulling && f.spot !== s.pos });
       if (caughtTotal % PER_LEVEL === 0) {
         level++;
         events.push({ t: "level", level });
       }
     } else {
       lives--;
-      broken = { item: f.item, lane: f.lane, tick: s.tick + 1 };
-      events.push({ t: "miss", item: f.item, lane: f.lane });
+      broken = { item: f.item, spot: f.spot, tick: s.tick + 1 };
+      events.push({ t: "miss", item: f.item, spot: f.spot });
     }
   }
 
-  // 2. облачка: из прошлых выпадают вещички, старые тают
-  const clouds: Cloud[] = [];
-  for (const c of s.clouds) {
-    if (c.item || c.bonus) {
-      falling.push({ uid: uid++, item: c.item, bonus: c.bonus, lane: c.lane, step: 0 });
-      clouds.push({ ...c, item: null, bonus: null });
-    } else if (s.tick + 1 - c.born < 4) clouds.push(c);
-  }
-
-  // 3. новое облачко — там, куда искатель успеет дойти к приземлению
+  // 2. новая вещичка — из свободного облачка, по возможности не того же, что в прошлый раз
   sinceSpawn++;
-  const inAir = falling.length + clouds.filter((c) => c.item || c.bonus).length;
-  if (lives > 0 && inAir < maxFalling(level) && sinceSpawn >= spawnGap(level)) {
-    const reach = REACH * sinceSpawn;
-    const options = Array.from({ length: LANES }, (_, i) => i).filter(
-      (l) => Math.abs(l - lastLane) <= reach && !clouds.some((c) => c.lane === l) && !falling.some((f) => f.lane === l && f.step < 2),
-    );
+  if (lives > 0 && falling.length < maxFalling(level) && sinceSpawn >= spawnGap(level)) {
+    const free = SPOTS.filter((c) => !falling.some((f) => f.spot === c && f.step < 2));
+    const options = free.length > 1 ? free.filter((c) => c !== lastSpot) : free;
     if (options.length) {
-      const lane = options[Math.floor(rnd() * options.length)];
+      const spot = options[Math.floor(rnd() * options.length)];
       // изредка вместо вещички — магнит (не пока он уже работает или летит)
       const magnetBusy = time < magnetUntil || falling.some((f) => f.bonus) || s.tick - lastMagnetTick < MAGNET_COOLDOWN || s.tick < MAGNET_FROM_TICK;
       const bonus: Bonus | null = !magnetBusy && rnd() < MAGNET_CHANCE ? "magnet" : null;
       if (bonus) lastMagnetTick = s.tick;
-      clouds.push({ uid: uid++, lane, born: s.tick + 1, item: bonus ? null : rollItem(s.detector, level, rnd), bonus });
-      events.push({ t: "spawn", lane });
-      lastLane = lane;
+      falling.push({ uid: uid++, item: bonus ? null : rollItem(s.detector, level, rnd), bonus, spot, step: 0 });
+      puffAt[spot] = s.tick + 1;
+      events.push({ t: "spawn", spot });
+      lastSpot = spot;
       sinceSpawn = 0;
     }
   }
@@ -260,7 +239,6 @@ export function step(s: GameState, rnd = Math.random): GameState {
     ...s,
     phase: over ? "over" : "play",
     falling: over ? [] : falling,
-    clouds: over ? [] : clouds,
     score,
     coins,
     lives: Math.max(0, lives),
@@ -269,12 +247,13 @@ export function step(s: GameState, rnd = Math.random): GameState {
     caught,
     broken,
     caughtAt,
+    puffAt,
     time,
     magnetUntil,
     lastMagnetTick,
     tick: s.tick + 1,
     sinceSpawn,
-    lastLane,
+    lastSpot,
     uid,
     events,
   };

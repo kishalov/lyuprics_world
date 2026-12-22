@@ -7,7 +7,7 @@
    ===================================================================== */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LANES, LIVES, STEPS, magnetLeft, magnetOn, newGame, step, stepMs, walk, type GameState } from "@/game/engine";
+import { LIVES, SPOTS, STEPS, isLeft, isUp, magnetLeft, magnetOn, move, newGame, step, stepMs, type GameState, type Spot } from "@/game/engine";
 import { CATEGORIES, DETECTORS, ITEMS, RARITIES, getDetector, type Category, type GameItem } from "@/game/items";
 import { EMPTY, addRun, loadSave, writeSave, type Save } from "@/game/save";
 import ItemGlyph, { ItemShape } from "./ItemGlyph";
@@ -18,16 +18,19 @@ type Toast = { id: number; item?: GameItem; title: string; text: string };
 
 /* ---------- экран: геометрия (480 × 300; художнику — то же × 4) ---------- */
 const W = 480, H = 300;
-/** середины мест по горизонтали */
-const LANE_X = Array.from({ length: LANES }, (_, i) => 64 + i * 88);
-/** где облачко */
-const CLOUD_Y = 62;
-/** высота вещички на шаге k */
-const itemY = (k: number) => 94 + k * 24;
-/** обруч сачка — над головой искателя */
-const HOOP_Y = 236;
+/** облачка: два выше ближе к середине (0, 2), два ниже по краям (1, 3) */
+const CLOUD: Record<Spot, [number, number]> = { 0: [128, 56], 1: [46, 112], 2: [352, 56], 3: [434, 112] };
+/** где чемодан ловит вещичку у каждого облачка */
+const CATCH: Record<Spot, [number, number]> = { 0: [196, 164], 1: [180, 222], 2: [284, 164], 3: [300, 222] };
+/** Где вещичка на шаге k: от облачка к чемодану, с ускорением, как при падении */
+const at = (sp: Spot, k: number): [number, number] => {
+  const [cx, cy] = CLOUD[sp];
+  const [px, py] = CATCH[sp];
+  const t = (k + 0.55) / STEPS;
+  return [cx + (px - cx) * t, cy + 14 + (py - 6 - cy - 14) * Math.pow(t, 1.5)];
+};
 const GROUND = 294;
-/** параллакс: насколько слой уходит за один шаг искателя */
+/** параллакс: насколько слой уходит, когда искатель поворачивается к другой стороне */
 const PARALLAX = { far: 6, mid: 12, near: 24 };
 
 /* ---------- звук: короткие «пиканья», как у электронной игры ---------- */
@@ -67,38 +70,55 @@ function useBeeper(on: boolean) {
   );
 }
 
-/* ---------- искатель с сачком над головой (временный рисунок — заменится на настоящего героя) ---------- */
-function Hero({ x, facing, happy, sad }: { x: number; facing: -1 | 1; happy: boolean; sad: boolean }) {
+/* ---------- искатель с чемоданом и детектором (временный рисунок — заменится на настоящего героя) ---------- */
+function Hero({ pos, happy, sad, detectorColor }: { pos: Spot; happy: boolean; sad: boolean; detectorColor: string }) {
+  const left = isLeft(pos);
+  const [px, py] = CATCH[pos];
+  const shoulder: [number, number] = [left ? 226 : 254, 258];
+  // рука с детектором — с другой стороны
+  const other: [number, number] = [left ? 266 : 214, 270];
   return (
-    <g className="hero" style={{ transform: `translateX(${x}px)` }}>
-      <g transform={`scale(${facing} 1)`}>
-        {/* сачок над головой */}
-        <path d="M-12 250 L-6 240 M12 250 L6 240" stroke="#8a5a34" strokeWidth="4" strokeLinecap="round" />
-        <g transform={`translate(0 ${HOOP_Y})`}>
-          <path d="M-20 0 Q-16 14 0 15 Q16 14 20 0" fill="#fffdf6" stroke="#1c1917" strokeWidth="2.2" />
-          <path d="M-10 3 L-6 13 M0 2 L0 15 M10 3 L6 13" stroke="#1c1917" strokeWidth="1" opacity=".35" />
-          <ellipse rx="20" ry="5" fill="none" stroke="#1c1917" strokeWidth="2.8" className={happy ? "hoop-hit" : undefined} />
-        </g>
-        {/* тело */}
-        <ellipse cx="-8" cy={GROUND - 1} rx="7" ry="3.5" fill="#1c1917" />
-        <ellipse cx="8" cy={GROUND - 1} rx="7" ry="3.5" fill="#1c1917" />
-        <path d="M0 250 C18 250 24 266 23 278 C22 290 12 294 0 294 C-12 294 -22 290 -23 278 C-24 266 -18 250 0 250 Z" fill="#c0c47c" stroke="#1c1917" strokeWidth="2.4" />
-        <path d="M-12 258 L-14 246 M12 258 L14 246" stroke="#1c1917" strokeWidth="2.4" strokeLinecap="round" />
-        <ellipse cx="-2" cy="266" rx="4.5" ry="6" fill="#fff" stroke="#1c1917" strokeWidth="1.6" />
-        <ellipse cx="9" cy="266" rx="4.5" ry="6" fill="#fff" stroke="#1c1917" strokeWidth="1.6" />
-        <circle cx="0" cy={sad ? 268 : 263} r="2.4" fill="#1c1917" />
-        <circle cx="11" cy={sad ? 268 : 263} r="2.4" fill="#1c1917" />
-        <path d={happy ? "M0 278 q5 6 10 0" : sad ? "M0 281 q5 -4 10 0" : "M1 279 q4 2 8 0"} fill="none" stroke="#1c1917" strokeWidth="2" strokeLinecap="round" />
+    <g className="hero">
+      {/* рука с чемоданом */}
+      <path d={`M${shoulder[0]} ${shoulder[1]} L${px} ${py + 12}`} stroke="#1c1917" strokeWidth="5" strokeLinecap="round" />
+      <path d={`M${shoulder[0]} ${shoulder[1]} L${px} ${py + 12}`} stroke="#c0c47c" strokeWidth="2.4" strokeLinecap="round" />
+      {/* открытый чемодан: крышка откинута, ловит сверху */}
+      <g transform={`translate(${px} ${py})`} className={happy ? "case-hit" : undefined}>
+        <path d={`M${left ? 17 : -17} 2 L${left ? 22 : -22} -16 L${left ? -12 : 12} -16 L${left ? -17 : 17} 2Z`} fill="#b98a5e" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
+        <rect x="-18" y="2" width="36" height="20" rx="3" fill="#8a5a34" stroke="#1c1917" strokeWidth="2.2" />
+        <path d="M-18 8 L18 8" stroke="#1c1917" strokeWidth="1.4" opacity=".5" />
+        <rect x="-4" y="6" width="8" height="5" rx="1" fill="#f6d55c" stroke="#1c1917" strokeWidth="1.2" />
+      </g>
+      {/* рука с детектором */}
+      <path d={`M${left ? 254 : 226} 262 L${other[0]} ${other[1]}`} stroke="#1c1917" strokeWidth="5" strokeLinecap="round" />
+      <g transform={`translate(${other[0]} ${other[1]})`}>
+        <path d="M0 0 L0 -14" stroke="#1c1917" strokeWidth="2" />
+        <circle cx="0" cy="-16" r="3" fill={detectorColor} stroke="#1c1917" strokeWidth="1.4" className="det-lamp" />
+        <rect x="-6" y="-2" width="12" height="15" rx="3" fill="#fffdf6" stroke="#1c1917" strokeWidth="2" />
+      </g>
+      {/* тело */}
+      <g transform={`translate(240 0) scale(${left ? 1 : -1} 1) translate(-240 0)`}>
+        <ellipse cx="229" cy={GROUND - 1} rx="8" ry="4" fill="#1c1917" />
+        <ellipse cx="251" cy={GROUND - 1} rx="8" ry="4" fill="#1c1917" />
+        <path d="M240 236 C262 236 270 256 269 270 C268 286 256 293 240 293 C224 293 212 286 211 270 C210 256 218 236 240 236 Z" fill="#c0c47c" stroke="#1c1917" strokeWidth="2.4" />
+        <path d="M236 238 q-8 -14 -20 -12 q6 10 17 13" fill="#7cbf5a" stroke="#1c1917" strokeWidth="2" strokeLinejoin="round" />
+        <ellipse cx="229" cy="258" rx="5.5" ry="7" fill="#fff" stroke="#1c1917" strokeWidth="1.7" />
+        <ellipse cx="246" cy="258" rx="5.5" ry="7" fill="#fff" stroke="#1c1917" strokeWidth="1.7" />
+        <circle cx="227" cy={isUp(pos) ? 255 : 260} r="2.6" fill="#1c1917" />
+        <circle cx="244" cy={isUp(pos) ? 255 : 260} r="2.6" fill="#1c1917" />
+        <path d={happy ? "M231 273 q6 7 12 0" : sad ? "M231 277 q6 -5 12 0" : "M232 274 q5 3 10 0"} fill="none" stroke="#1c1917" strokeWidth="2" strokeLinecap="round" />
       </g>
     </g>
   );
 }
 
-/* ---------- облачко, из которого выпадает вещичка ---------- */
-const Cloud = ({ x, age }: { x: number; age: number }) => (
-  <g transform={`translate(${x} ${CLOUD_Y})`} className={age === 0 ? "cloud-new" : age >= 3 ? "cloud-old" : undefined}>
-    <path d="M-30 10 q-7 -15 9 -18 q3 -15 20 -11 q11 -11 24 2 q15 0 11 15 q7 11 -7 13 l-51 0 q-11 0 -6 -1z" fill="#e7defa" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
-    <path d="M-9 0 l3 -3 l3 3 l-3 3z M9 4 l2 -2 l2 2 l-2 2z" fill="#8b5cf6" opacity=".8" />
+/* ---------- облачко; когда из него что-то выпадает — «пыхает» ---------- */
+const Cloud = ({ x, y, puff, flip }: { x: number; y: number; puff: boolean; flip: boolean }) => (
+  <g transform={`translate(${x} ${y}) scale(${flip ? -1 : 1} 1)`}>
+    <g className={puff ? "cloud-puff" : undefined}>
+      <path d="M-30 10 q-7 -15 9 -18 q3 -15 20 -11 q11 -11 24 2 q15 0 11 15 q7 11 -7 13 l-51 0 q-11 0 -6 -1z" fill="#e7defa" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
+      <path d="M-9 0 l3 -3 l3 3 l-3 3z M9 4 l2 -2 l2 2 l-2 2z" fill="#8b5cf6" opacity=".8" />
+    </g>
   </g>
 );
 
@@ -202,7 +222,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
       for (const e of next.events) {
         if (e.t === "catch") {
           beep(e.item.rarity >= 3 ? "rare" : "catch");
-          if (e.first) setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + e.lane, item: e.item, title: "Новая вещичка!", text: e.item.name }]);
+          if (e.first) setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + e.spot, item: e.item, title: "Новая вещичка!", text: e.item.name }]);
         } else if (e.t === "bonus") {
           beep("magnet");
           setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + 9, title: "Магнит!", text: "3 секунды всё летит к вам" }]);
@@ -237,13 +257,13 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
 
-  /* ---------- управление: только влево и вправо ---------- */
+  /* ---------- управление: чемодан к одному из четырёх облачков ---------- */
   const go = useCallback(
-    (dir: -1 | 1) => {
+    (sp: Spot) => {
       const s = g.current;
       if (!s || s.phase !== "play") return start();
       if (paused) return setPaused(false);
-      setGame(walk(s, dir));
+      setGame(move(s, sp));
     },
     [paused, start],
   );
@@ -253,12 +273,19 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.closest("input, textarea")) return;
       const k = e.key.toLowerCase();
       const s = g.current;
-      const dir = k === "arrowleft" || k === "a" || k === "ф" ? -1 : k === "arrowright" || k === "d" || k === "в" ? 1 : 0;
-      if (dir) {
+      const pos = s?.pos ?? 1;
+      // как в «Ну, погоди!»: Q и A — слева сверху и снизу, P и L — справа
+      const map: Record<string, Spot> = { q: 0, "й": 0, a: 1, "ф": 1, p: 2, "з": 2, l: 3, "д": 3 };
+      let sp: Spot | null = k in map ? map[k] : null;
+      // стрелки: влево-вправо — сторона, вверх-вниз — высота
+      if (k === "arrowleft") sp = isUp(pos) ? 0 : 1;
+      if (k === "arrowright") sp = isUp(pos) ? 2 : 3;
+      if (k === "arrowup") sp = isLeft(pos) ? 0 : 2;
+      if (k === "arrowdown") sp = isLeft(pos) ? 1 : 3;
+      if (sp !== null) {
         e.preventDefault();
-        // зажатая клавиша ходит сама, но новую игру начинает только отдельное нажатие
-        if (e.repeat && (!s || s.phase !== "play")) return;
-        go(dir);
+        if (e.repeat) return;
+        go(sp);
       } else if (k === " " || k === "enter") {
         e.preventDefault();
         if (!s || s.phase !== "play") start();
@@ -269,26 +296,17 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
     return () => window.removeEventListener("keydown", on);
   }, [tab, go, start]);
 
-  // кнопки на корпусе: зажал — искатель идёт дальше
-  const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const press = (dir: -1 | 1) => (e: React.PointerEvent) => {
+  const press = (sp: Spot) => (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    go(dir);
-    if (holdTimer.current) clearInterval(holdTimer.current);
-    holdTimer.current = setInterval(() => g.current?.phase === "play" && setGame((s) => (s ? walk(s, dir) : s)), 170);
+    go(sp);
   };
-  const release = () => {
-    if (holdTimer.current) clearInterval(holdTimer.current);
-    holdTimer.current = null;
-  };
-  useEffect(() => release, []);
 
   /* ---------- экран игры ---------- */
   const screen = (() => {
     const s = game;
-    const pos = s?.pos ?? Math.floor(LANES / 2);
-    const shift = (Math.floor(LANES / 2) - pos) / 2;
+    const pos: Spot = s?.pos ?? 1;
+    const shift = isLeft(pos) ? 0.5 : -0.5;
     const brokenNow = s?.broken && s.tick - s.broken.tick < 3 ? s.broken : null;
     const happy = !!s && s.tick - s.caughtAt < 1;
     const magnet = !!s && magnetOn(s);
@@ -296,32 +314,41 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
       <svg className="lcd" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Экран игры">
         <Backdrop shift={shift} />
         {/* «негорящие» места, как на экране электронной игры */}
-        {LANE_X.map((x) =>
-          Array.from({ length: STEPS }, (_, k) => <circle key={`${x}-${k}`} cx={x} cy={itemY(k)} r="11" fill="#1c1917" opacity=".04" />),
+        {SPOTS.map((sp) =>
+          Array.from({ length: STEPS }, (_, k) => {
+            const [x, y] = at(sp, k);
+            return <circle key={`${sp}-${k}`} cx={x} cy={y} r="11" fill="#1c1917" opacity=".045" />;
+          }),
         )}
-        {s?.clouds.map((c) => <Cloud key={c.uid} x={LANE_X[c.lane]} age={s.tick - c.born} />)}
-
-        {/* падающие вещички */}
-        {/* магнит: поле вокруг искателя */}
-        {magnet && (
-          <g className="magnet-field" style={{ transform: `translateX(${LANE_X[pos]}px)` }}>
-            <ellipse cx="0" cy="250" rx="70" ry="44" />
-            <ellipse cx="0" cy="250" rx="46" ry="30" />
-          </g>
-        )}
-        {s?.falling.map((f) => (
-          <g
-            key={f.uid}
-            className={(f.item && f.item.rarity >= 4 ? "glow " : "") + (magnet && f.item ? "pulled" : "") + (f.bonus ? " bonus" : "")}
-            style={{ transform: `translate(${LANE_X[f.lane]}px, ${itemY(f.step)}px) rotate(${f.bonus ? (f.step % 2 ? 12 : -12) : f.step * 35}deg) scale(${f.bonus ? 0.75 : 0.6})` }}
-          >
-            {f.item ? <ItemShape item={f.item} /> : <MagnetShape />}
-          </g>
+        {SPOTS.map((sp) => (
+          <Cloud key={sp} x={CLOUD[sp][0]} y={CLOUD[sp][1]} flip={!isLeft(sp)} puff={!!s && s.tick - s.puffAt[sp] < 1} />
         ))}
+
+        {/* магнит: поле вокруг чемодана */}
+        {magnet && (
+          <g className="magnet-field" style={{ transform: `translate(${CATCH[pos][0]}px, ${CATCH[pos][1] + 8}px)` }}>
+            <ellipse rx="44" ry="30" />
+            <ellipse rx="28" ry="19" />
+          </g>
+        )}
+
+        {/* летящие вещички */}
+        {s?.falling.map((f) => {
+          const [x, y] = at(f.spot, f.step);
+          return (
+            <g
+              key={f.uid}
+              className={(f.item && f.item.rarity >= 4 ? "glow " : "") + (f.pulled ? "pulled" : "") + (f.bonus ? " bonus" : "")}
+              style={{ transform: `translate(${x}px, ${y}px) rotate(${f.bonus ? (f.step % 2 ? 12 : -12) : (isLeft(f.spot) ? 1 : -1) * f.step * 60}deg) scale(${f.bonus ? 0.75 : 0.6})` }}
+            >
+              {f.item ? <ItemShape item={f.item} /> : <MagnetShape />}
+            </g>
+          );
+        })}
 
         {/* разбилось */}
         {brokenNow && (
-          <g transform={`translate(${LANE_X[brokenNow.lane]} ${GROUND - 4})`} className="splat">
+          <g transform={`translate(${CATCH[brokenNow.spot][0] + (isLeft(brokenNow.spot) ? -34 : 34)} ${GROUND - 4})`} className="splat">
             <path d="M-20 4 l7 -9 l5 5 l6 -11 l6 9 l7 -5 l6 11z" fill={brokenNow.item.color} stroke="#1c1917" strokeWidth="2" strokeLinejoin="round" />
             <text x="0" y="-22" textAnchor="middle" className="lcd-text" fontSize="17">
               ой!
@@ -329,7 +356,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           </g>
         )}
 
-        <Hero x={LANE_X[pos]} facing={s?.facing ?? 1} happy={happy} sad={!!brokenNow || s?.phase === "over"} />
+        <Hero pos={pos} happy={happy} sad={!!brokenNow || s?.phase === "over"} detectorColor={RARITIES[detector.maxRarity].color} />
         <path d={`M0 ${GROUND + 1} L${W} ${GROUND + 1}`} stroke="#1c1917" strokeWidth="2.5" />
         <Foreground shift={shift} />
 
@@ -443,12 +470,22 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
               <span>игра-ловилка</span>
             </div>
             <div className="device-row">
+              <div className="device-btns">
+                <button aria-label="Слева сверху (Q)" onPointerDown={press(0)}>
+                  <i>Q</i>
+                </button>
+                <button aria-label="Слева снизу (A)" onPointerDown={press(1)}>
+                  <i>A</i>
+                </button>
+              </div>
               <div
                 className="device-screen"
                 onPointerDown={(e) => {
-                  // нажатие на левую или правую половину экрана — шаг туда
+                  // нажатие на четверть экрана — чемодан туда
                   const r = e.currentTarget.getBoundingClientRect();
-                  go(e.clientX - r.left < r.width / 2 ? -1 : 1);
+                  const left = e.clientX - r.left < r.width / 2;
+                  const up = e.clientY - r.top < r.height * 0.6;
+                  go((left ? (up ? 0 : 1) : up ? 2 : 3) as Spot);
                 }}
               >
                 {screen}
@@ -473,18 +510,14 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
                   ))}
                 </div>
               </div>
-            </div>
-            <div className="device-pad">
-              <button aria-label="Влево" onPointerDown={press(-1)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M15 5l-7 7 7 7" />
-                </svg>
-              </button>
-              <button aria-label="Вправо" onPointerDown={press(1)} onPointerUp={release} onPointerLeave={release} onPointerCancel={release}>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 5l7 7-7 7" />
-                </svg>
-              </button>
+              <div className="device-btns">
+                <button aria-label="Справа сверху (P)" onPointerDown={press(2)}>
+                  <i>P</i>
+                </button>
+                <button aria-label="Справа снизу (L)" onPointerDown={press(3)}>
+                  <i>L</i>
+                </button>
+              </div>
             </div>
             <div className="device-bottom">
               <button className="device-small" onClick={() => (game?.phase === "play" ? setPaused((p) => !p) : start())}>
@@ -496,8 +529,8 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
             </div>
           </div>
           <p className="game-help">
-            Вставайте под облачко, пока вещичка не упала: стрелки ← → или A и D. На телефоне — большие кнопки или нажатие на левую и правую половину
-            экрана. Три разбитых вещички — и игра окончена. Пробел — пауза.
+            Подставляйте чемодан к облачку, пока вещичка не упала: Q и A — слева сверху и снизу, P и L — справа, или стрелки. На телефоне —
+            кнопки по бокам или нажатие на угол экрана. Три разбитых вещички — и игра окончена. Пробел — пауза.
           </p>
 
           {last && game?.phase === "over" && Object.keys(last.caught).length > 0 && (
