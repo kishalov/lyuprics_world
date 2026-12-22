@@ -152,3 +152,8 @@
 .toast-new svg.glyph, .toast-new > svg { width: 28px; height: 28px; }
 .toast-new b { font-size: 15px; }
 .toast-new small { font-size: 10px; }
+
+/* облака на небе плывут справа налево */
+.sky-cloud { animation-name: skyDrift; animation-timing-function: linear; animation-fill-mode: both; }
+@keyframes skyDrift { from { transform: translateX(var(--from)); } to { transform: translateX(var(--to)); } }
+@media (prefers-reduced-motion: reduce) { .sky-cloud { animation-duration: 120s !important; } }
