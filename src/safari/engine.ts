@@ -40,6 +40,8 @@ export const PHYS = {
   /** отскок от камня сверху: вертикальная скорость вверх, px/с, и прибавка к скорости */
   bounce: 560,
   bounceBoost: 40,
+  /** насколько шире камня зона отскока сверху (1 — ровно по камню) */
+  bounceReach: 1.6,
   /** сколько секунд на земле держится комбо */
   comboTime: 2.5,
 };
@@ -262,13 +264,14 @@ export function step(s: RunState, input: Input) {
   }
 
   // камни. Камень — купол: верх в середине, к краям ниже.
-  //  сверху (упал на макушку в воздухе) — отскок, это трюк;
+  //  сверху (падал на него в воздухе) — отскок, это трюк; зона отскока шире камня;
   //  сбоку (врезался на земле или низко в воздухе) — падение;
   //  пролетел над ним — засчитан прыжок через камень.
   for (const rk of s.rocks) {
     if (rk.done) continue;
     const half = rk.h * 1.05;
-    if (p.x < rk.x - half) continue;
+    const reach = half * PHYS.bounceReach;
+    if (p.x < rk.x - reach) continue;
     if (p.x > rk.x + half) {
       // пролетел целиком
       rk.done = true;
@@ -277,15 +280,23 @@ export function step(s: RunState, input: Input) {
       s.events.push({ t: "rock" });
       continue;
     }
+    // отскок: падая сверху, достаточно попасть в широкий «купол» над камнем —
+    // он шире самого камня, поэтому не нужно приземляться точно в макушку
+    // но падать надо именно сверху: выше хотя бы двух третей высоты камня, иначе это удар сбоку
+    if (!p.grounded && p.vy > 0 && prevY < T.y(rk.x) - rk.h * 0.8) {
+      const soft = rockTop(s, rk, p.x, reach);
+      if (p.y >= soft && prevY < rockTop(s, rk, prevX, reach)) {
+        rk.done = true;
+        bounce(s, Math.min(soft, rockTop(s, rk, p.x)));
+        continue;
+      }
+    }
+    if (p.x < rk.x - half) continue;
     const top = rockTop(s, rk, p.x);
     if (p.y < top) continue; // ещё над камнем
     rk.done = true;
     const dx = p.x - rk.x;
-    // сверху — если на прошлом шаге был выше той точки камня, в которую попал сейчас
-    // (если был ниже — значит въехал в склон купола сбоку)
-    const fromAbove = !p.grounded && p.vy > 0 && prevY < top;
-    if (fromAbove && Math.abs(dx) <= half * 0.65) bounce(s, top);
-    else if (!p.grounded && dx > 0) {
+    if (!p.grounded && dx > 0) {
       // задел задний край на излёте — считаем, что перепрыгнул
       s.stats.rocks++;
       if (!s.zen) s.stats.score += SCORE.rock;
@@ -330,8 +341,7 @@ export function step(s: RunState, input: Input) {
 }
 
 /** высота верха камня в точке x (купол) */
-function rockTop(s: RunState, rk: Rock, x: number) {
-  const half = rk.h * 1.05;
+function rockTop(s: RunState, rk: Rock, x: number, half = rk.h * 1.05) {
   const k = Math.max(0, 1 - ((x - rk.x) / half) ** 2);
   return s.terrain.y(rk.x) - rk.h * 1.2 * Math.sqrt(k);
 }
