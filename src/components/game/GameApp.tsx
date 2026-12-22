@@ -128,6 +128,7 @@ const CLOUD_ART: Partial<Record<Spot, { frames: string[]; ms: number; glow: stri
   0: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/storm-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // грозовое
   1: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/rain-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // дождевое
   2: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/third-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // третье, справа сверху
+  3: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/fourth-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // четвёртое, справа снизу (кадры повёрнуты на 90° по часовой)
 };
 const CLOUD_W = 90, CLOUD_H = 60; // на экране игры = холст 360×240 один к одному (на экране 1920×1200 — 360×240)
 const GLOW_DEFAULT = "#fff3b0";
