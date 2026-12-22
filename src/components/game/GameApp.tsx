@@ -43,6 +43,8 @@ const at = (sp: Spot, k: number): [number, number] => {
   return [r2(cx + (px - cx) * t), r2(cy + 14 + (py - 6 - cy - 14) * Math.pow(t, 1.5))];
 };
 const GROUND = 294;
+/** сколько после проигрыша кнопки не запускают новую игру, мс */
+const OVER_LOCK_MS = 1500;
 /** параллакс: насколько слой уходит, когда искатель поворачивается к другой стороне */
 const PARALLAX = { far: 6, mid: 12, near: 24 };
 
@@ -401,7 +403,17 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
 
   const detector = getDetector(save.detector);
 
+  /* после проигрыша кнопки ненадолго не запускают новую игру — чтобы успеть увидеть счёт и улов */
+  const overLock = useRef(0);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    if (!locked) return;
+    const t = setTimeout(() => setLocked(false), Math.max(0, overLock.current - Date.now()));
+    return () => clearTimeout(t);
+  }, [locked]);
+
   const start = useCallback(() => {
+    if (Date.now() < overLock.current) return;
     setLast(null);
     setPaused(false);
     setToasts([]);
@@ -428,6 +440,8 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
       }
       if (!next.events.some((e) => e.t !== "spawn") && next.falling.length) beep("tick");
       if (next.phase === "over") {
+        overLock.current = Date.now() + OVER_LOCK_MS;
+        setLocked(true);
         const fresh = Object.keys(next.caught).filter((id) => !save.collection[id]);
         setLast({ score: next.score, coins: next.coins, caught: next.caught, fresh, best: next.score > save.best && next.score > 0 });
         setSave((s) => addRun(s, next));
@@ -619,9 +633,11 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
               {last?.best ? "новый рекорд! " : ""}
               {s.score} очков · +{s.coins} монеток
             </text>
-            <text x={W / 2} y="130" className="lcd-text blink" fontSize="14">
-              ещё раз — любая кнопка
-            </text>
+            {!locked && (
+              <text x={W / 2} y="130" className="lcd-text blink" fontSize="14">
+                ещё раз — любая кнопка
+              </text>
+            )}
           </g>
         )}
         {/* после проигрыша Дусоч стоит поверх затемнения — чтобы было видно, как он грустит */}

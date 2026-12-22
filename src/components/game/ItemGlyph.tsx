@@ -81,7 +81,21 @@ export default function ItemGlyph({ item, size = 56, unknown }: { item: GameItem
           <ItemSilhouetteFilter />
         </defs>
       )}
-      <circle cx="0" cy="0" r="24" fill={unknown ? "#efe9dd" : "#fff"} stroke={unknown ? "#c9c2b5" : r.color} strokeWidth="2.5" strokeDasharray={unknown ? "4 4" : undefined} />
+      {unknown ? (
+        <circle cx="0" cy="0" r="24" fill="#efe9dd" stroke="#c9c2b5" strokeWidth="2.5" strokeDasharray="4 4" />
+      ) : (
+        <>
+          {/* свечение цвета редкости: от центра к полной прозрачности */}
+          <defs>
+            <radialGradient id={`item-glow-${item.rarity}`}>
+              <stop offset="0" stopColor={r.color} stopOpacity="1" />
+              <stop offset=".6" stopColor={r.color} stopOpacity=".45" />
+              <stop offset="1" stopColor={r.color} stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx="0" cy="0" r="26" fill={`url(#item-glow-${item.rarity})`} />
+        </>
+      )}
       <ItemShape item={item} unknown={unknown} />
       {unknown && (
         <text x="0" y="6" textAnchor="middle" fontSize="18" fontWeight="900" fill="#8a8277" fontFamily="var(--hand)">
