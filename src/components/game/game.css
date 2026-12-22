@@ -126,22 +126,14 @@
   .device-row > .device-btns:last-child { padding-right: 6px; }
 }
 
-/* ---------- влево-вправо ---------- */
-.device-row { display: block; }
-.device-pad { display: flex; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 0 8px; }
-.device-pad button { flex: 0 1 180px; height: 70px; display: grid; place-items: center; padding: 0; cursor: pointer; background: #2b2826; border: var(--line) solid var(--ink); border-radius: 999px;
-  box-shadow: 0 6px 0 var(--ink), inset 0 -6px 0 rgba(0, 0, 0, .35); touch-action: none; -webkit-touch-callout: none; transition: transform .06s, box-shadow .06s; }
-.device-pad button:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--ink), inset 0 -2px 0 rgba(0, 0, 0, .35); }
-.device-pad svg { width: 34px; height: 34px; fill: none; stroke: #f6d55c; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
-.hero { transition: transform .09s linear; }
+.hero { transition: none; }
 .layer { transition: transform .35s cubic-bezier(.3, .8, .3, 1); }
-.cloud-new { animation: cloudIn .25s cubic-bezier(.3, 1.6, .5, 1); transform-box: fill-box; transform-origin: center; }
-@keyframes cloudIn { from { opacity: 0; scale: .5; } }
-.cloud-old { opacity: .45; transition: opacity .3s; }
-@media (max-width: 600px) {
-  .device-row { display: block; }
-  .device-pad button { height: 78px; flex: 1; }
-}
+.cloud-puff { animation: cloudPuff .3s cubic-bezier(.3, 1.6, .5, 1); transform-box: fill-box; transform-origin: center; }
+@keyframes cloudPuff { 40% { scale: 1.15 .88; } }
+.case-hit { animation: caseHit .25s ease-out; transform-box: fill-box; transform-origin: center bottom; }
+@keyframes caseHit { 50% { scale: 1.12 .9; } }
+.det-lamp { animation: detBlink 1.4s steps(2, start) infinite; }
+@keyframes detBlink { 50% { opacity: .35; } }
 
 /* ---------- магнит ---------- */
 .lcd g.pulled { transition: transform .22s cubic-bezier(.3, .8, .4, 1); }
@@ -149,8 +141,14 @@
 @keyframes magGlow { to { opacity: .75; scale: 1.25; } }
 .magnet-field ellipse { fill: none; stroke: #e0604f; stroke-width: 2; stroke-dasharray: 5 6; opacity: .55; animation: magSpin 1.2s linear infinite; }
 .magnet-field ellipse + ellipse { animation-direction: reverse; opacity: .4; }
-.magnet-field { transition: transform .09s linear; }
+.magnet-field { transition: none; }
 @keyframes magSpin { to { stroke-dashoffset: -44; } }
 .magnet-bar { transition: width .2s linear; }
 .toast-bonus small { color: #e0604f; }
 @media (prefers-reduced-motion: reduce) { .magnet-field ellipse, .lcd g.bonus .magnet-glow { animation: none; } }
+
+/* сообщения — компактнее, чтобы меньше закрывать облачка */
+.toast-new { padding: 3px 12px 3px 4px; gap: 6px; }
+.toast-new svg.glyph, .toast-new > svg { width: 28px; height: 28px; }
+.toast-new b { font-size: 15px; }
+.toast-new small { font-size: 10px; }
