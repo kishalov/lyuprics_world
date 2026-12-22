@@ -116,9 +116,11 @@ const BELT: Record<string, [number, number]> = {
 const BELT_SIZE = 144;
 const BELT_DOT: [number, number] = [64, 28];
 /** анимации детекторов на поясе; детектор без рисунка на поясе не показывается */
-const BELT_ART: Partial<Record<string, { frames: string[]; ms: number }>> = {
+const BELT_ART: Partial<Record<string, { frames: string[]; ms: number; dot?: [number, number] }>> = {
   pishchalka: { frames: Array.from({ length: 18 }, (_, i) => `/game/belt/pishchalka-${i + 1}.webp`), ms: 100 },
   zvonar: { frames: Array.from({ length: 11 }, (_, i) => `/game/belt/zvonar-${i + 1}.webp`), ms: 100 },
+  // у Чуйки точка крепления на лбу, а сверху уши — поэтому точка в кадре стоит ниже
+  chuyka: { frames: Array.from({ length: 10 }, (_, i) => `/game/belt/chuyka-${i + 1}.webp`), ms: 100, dot: [72, 52] },
 };
 
 function BeltDetector({ detectorId, heroFrame }: { detectorId: string; heroFrame: string }) {
@@ -128,8 +130,9 @@ function BeltDetector({ detectorId, heroFrame }: { detectorId: string; heroFrame
   const pt = BELT[key];
   if (!art || !pt) return null;
   const cur = art.frames[n % art.frames.length];
-  const x = HERO_X + (pt[0] - BELT_DOT[0]) / 4;
-  const y = 294 - HERO_H + (pt[1] - BELT_DOT[1]) / 4;
+  const dot = art.dot ?? BELT_DOT;
+  const x = HERO_X + (pt[0] - dot[0]) / 4;
+  const y = 294 - HERO_H + (pt[1] - dot[1]) / 4;
   return (
     <>
       {art.frames.map((src) => (
