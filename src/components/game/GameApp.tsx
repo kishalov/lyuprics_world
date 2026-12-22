@@ -118,6 +118,7 @@ const BELT_DOT: [number, number] = [64, 28];
 /** анимации детекторов на поясе; детектор без рисунка на поясе не показывается */
 const BELT_ART: Partial<Record<string, { frames: string[]; ms: number }>> = {
   pishchalka: { frames: Array.from({ length: 18 }, (_, i) => `/game/belt/pishchalka-${i + 1}.webp`), ms: 100 },
+  zvonar: { frames: Array.from({ length: 11 }, (_, i) => `/game/belt/zvonar-${i + 1}.webp`), ms: 100 },
 };
 
 function BeltDetector({ detectorId, heroFrame }: { detectorId: string; heroFrame: string }) {
