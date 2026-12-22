@@ -37,11 +37,14 @@ export const PHYS = {
   /** ускорение за каждое сальто, px/с */
   flipBoost: 80,
   perfectBoost: 40,
+  /** отскок от камня сверху: вертикальная скорость вверх, px/с, и прибавка к скорости */
+  bounce: 560,
+  bounceBoost: 40,
   /** сколько секунд на земле держится комбо */
   comboTime: 2.5,
 };
 
-export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, coin: 0 };
+export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, bounce: 150, coin: 0 };
 
 /* ---------- состояние ---------- */
 
@@ -83,6 +86,7 @@ export interface RunStats {
   maxCombo: number;
   bestAir: number;
   rocks: number;
+  bounces: number;
   score: number;
 }
 
@@ -91,6 +95,7 @@ export type SafariEvent =
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
   | { t: "coin" }
   | { t: "rock" }
+  | { t: "bounce"; points: number; combo: number }
   | { t: "smash" }
   | { t: "shield" }
   | { t: "tumble" }
@@ -141,7 +146,7 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     rand: rng(seed ^ 0x5bd1e995),
     combo: 0,
     comboTimer: 0,
-    stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, score: 0 },
+    stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, bounces: 0, score: 0 },
     startX: x,
     time: 0,
     over: false,
@@ -195,6 +200,7 @@ export function step(s: RunState, input: Input) {
   const spin = PHYS.spin * (char.skillId === "spin" ? 1.25 : 1);
   const tolerance = PHYS.landTolerance * (char.skillId === "lenient" ? 1.5 : 1);
   const prevX = p.x;
+  const prevY = p.y;
   s.time += dt;
   p.hold = input.down ? p.hold + dt : 0;
 
@@ -255,12 +261,32 @@ export function step(s: RunState, input: Input) {
     if (p.y >= gy) land(s, gy, tolerance);
   }
 
-  // камни: на земле — удар, в воздухе над ним — засчитан прыжок
+  // камни. Камень — купол: верх в середине, к краям ниже.
+  //  сверху (упал на макушку в воздухе) — отскок, это трюк;
+  //  сбоку (врезался на земле или низко в воздухе) — падение;
+  //  пролетел над ним — засчитан прыжок через камень.
   for (const rk of s.rocks) {
-    if (rk.done || prevX >= rk.x || p.x < rk.x) continue;
+    if (rk.done) continue;
+    const half = rk.h * 1.05;
+    if (p.x < rk.x - half) continue;
+    if (p.x > rk.x + half) {
+      // пролетел целиком
+      rk.done = true;
+      s.stats.rocks++;
+      if (!s.zen) s.stats.score += SCORE.rock;
+      s.events.push({ t: "rock" });
+      continue;
+    }
+    const top = rockTop(s, rk, p.x);
+    if (p.y < top) continue; // ещё над камнем
     rk.done = true;
-    const top = T.y(rk.x) - rk.h;
-    if (!p.grounded && p.y < top) {
+    const dx = p.x - rk.x;
+    // сверху — если на прошлом шаге был выше той точки камня, в которую попал сейчас
+    // (если был ниже — значит въехал в склон купола сбоку)
+    const fromAbove = !p.grounded && p.vy > 0 && prevY < top;
+    if (fromAbove && Math.abs(dx) <= half * 0.65) bounce(s, top);
+    else if (!p.grounded && dx > 0) {
+      // задел задний край на излёте — считаем, что перепрыгнул
       s.stats.rocks++;
       if (!s.zen) s.stats.score += SCORE.rock;
       s.events.push({ t: "rock" });
@@ -301,6 +327,30 @@ export function step(s: RunState, input: Input) {
     s.coins = s.coins.filter((c) => c.x > p.x - 800);
     s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
   }
+}
+
+/** высота верха камня в точке x (купол) */
+function rockTop(s: RunState, rk: Rock, x: number) {
+  const half = rk.h * 1.05;
+  const k = Math.max(0, 1 - ((x - rk.x) / half) ** 2);
+  return s.terrain.y(rk.x) - rk.h * 1.2 * Math.sqrt(k);
+}
+
+/** отскок от камня сверху: подбрасывает вверх, считается трюком и продлевает комбо */
+function bounce(s: RunState, top: number) {
+  const p = s.rider;
+  p.y = top - 1;
+  p.vy = -PHYS.bounce;
+  p.vx += PHYS.bounceBoost;
+  p.airTime = 0;
+  s.combo += 1;
+  s.comboTimer = PHYS.comboTime;
+  s.stats.bounces++;
+  s.stats.rocks++;
+  s.stats.maxCombo = Math.max(s.stats.maxCombo, s.combo);
+  const points = SCORE.bounce * s.combo;
+  if (!s.zen) s.stats.score += points;
+  s.events.push({ t: "bounce", points, combo: s.combo });
 }
 
 function land(s: RunState, gy: number, tolerance: number) {
