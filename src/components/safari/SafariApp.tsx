@@ -13,7 +13,7 @@ import "./safari.css";
 import { BUFFS, CHARACTERS, LEVELS, getCharacter, type BuffId, type Character } from "@/safari/content";
 import { DT, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
-import { VIEW_H, VIEW_W, addPopup, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 type Tab = "play" | "missions" | "shop" | "heroes";
 type Phase = "menu" | "play" | "paused" | "over";
@@ -38,7 +38,7 @@ export default function SafariApp() {
   const [tab, setTab] = useState<Tab>("play");
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
-  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0 });
+  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0 });
   const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean }) | null>(null);
 
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -136,13 +136,15 @@ export default function SafariApp() {
           step(s, inp);
           input.current.pressed = false;
           for (const e of s.events) {
+            if (e.t === "smash") addDebris(lk, e.x, e.y);
             if (ph !== "play") continue;
             if (e.t === "land" && (e.flips || e.perfect)) {
               const title = e.flips ? (e.flips > 1 ? `Сальто ×${e.flips}!` : "Сальто!") : "Идеально!";
               const sub = `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}${e.flips && e.perfect ? " · идеально" : ""}`;
               addPopup(lk, s, title, e.flips ? "#e0604f" : "#2d8d5f", sub);
             } else if (e.t === "shield") addPopup(lk, s, "Термосок спас!", "#3b8fb5");
-            else if (e.t === "smash") addPopup(lk, s, "Бац!", "#8a6a4a");
+            else if (e.t === "smash") addPopup(lk, s, e.power ? "Вдребезги!" : "Бац!", "#8a6a4a", e.points && !s.zen ? `+${e.points}` : undefined);
+            else if (e.t === "power") addPopup(lk, s, "Неуязвимость!", "#d18a12", `${e.secs} с — камни нипочём`);
             else if (e.t === "tumble") addPopup(lk, s, "Кувырок", "#8a8277");
             else if (e.t === "rock" && !s.zen) addPopup(lk, s, "+20", "#6b5f55");
             else if (e.t === "bounce") addPopup(lk, s, "Отскок!", "#b06a2e", s.zen ? undefined : `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}`);
@@ -170,7 +172,7 @@ export default function SafariApp() {
       hudT += dt;
       if (hudT > 0.1 && ph === "play") {
         hudT = 0;
-        setHud({ score: s.stats.score, coins: s.stats.coins, dist: s.stats.distance, combo: s.combo, kmh: kmh(s) });
+        setHud({ score: s.stats.score, coins: s.stats.coins, dist: s.stats.distance, combo: s.combo, kmh: kmh(s), power: s.power > 0 ? s.power / s.powerFull : 0 });
       }
       raf = requestAnimationFrame(frame);
     };
@@ -307,6 +309,11 @@ export default function SafariApp() {
                     <span>{fmt(hud.dist)} м</span>
                   </span>
                   {hud.combo > 1 && <span className="hud-combo">комбо ×{hud.combo}</span>}
+                  {hud.power > 0 && (
+                    <span className="hud-power" title="Неуязвимость: камни разбиваются">
+                      <i style={{ width: `${hud.power * 100}%` }} />
+                    </span>
+                  )}
                 </div>
               )}
               <button className="safari-pause" onClick={() => setPhase(phase === "paused" ? "play" : "paused")}>

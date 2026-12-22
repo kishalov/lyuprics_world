@@ -40,6 +40,8 @@ export interface Look {
   popups: Popup[];
   /** снежная пыль из-под доски */
   dust: { x: number; y: number; vx: number; vy: number; t: number }[];
+  /** осколки разбитых камней */
+  debris: { x: number; y: number; vx: number; vy: number; r: number; spin: number; t: number }[];
   ridges: Ridge[];
 }
 
@@ -68,6 +70,7 @@ export function newLook(seed: number): Look {
     cam: { x: 0, y: 0, zoom: 1 },
     popups: [],
     dust: [],
+    debris: [],
     ridges: [ridge(0.06, "#b9a7d6", 250, 90, true), ridge(0.16, "#9d8ac4", 320, 60), ridge(0.3, "#8fb07a", 395, 38)],
   };
 }
@@ -85,6 +88,12 @@ export function moveCamera(look: Look, s: RunState, dt: number) {
   const focus = (p.y + Math.min(ground, p.y + 200)) / 2;
   const ty = focus - (VIEW_H * 0.56) / z;
   look.cam.y += (ty - look.cam.y) * Math.min(1, dt * 6);
+}
+
+/** камень разлетается на куски */
+export function addDebris(look: Look, x: number, y: number) {
+  for (let i = 0; i < 9; i++)
+    look.debris.push({ x, y, vx: 80 + Math.random() * 260, vy: -150 - Math.random() * 260, r: 4 + Math.random() * 6, spin: Math.random() * 6, t: 0 });
 }
 
 export function addPopup(look: Look, s: RunState, text: string, color: string, sub?: string) {
@@ -157,7 +166,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
 
   // камни
   for (const rk of s.rocks) {
-    if (rk.x < x0 - 40 || rk.x > x1 + 40) continue;
+    if (rk.broken || rk.x < x0 - 40 || rk.x > x1 + 40) continue;
     const gy = s.terrain.y(rk.x);
     ctx.beginPath();
     ctx.ellipse(rk.x, gy - rk.h * 0.45, rk.h * 1.05, rk.h * 0.75, 0, Math.PI, 0);
@@ -201,6 +210,32 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.globalAlpha = 1;
   look.dust = look.dust.filter((d) => d.t < 0.6);
 
+  // осколки
+  for (const d of look.debris) {
+    d.t += dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vy += 900 * dt;
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(d.spin + d.t * 8);
+    ctx.globalAlpha = Math.max(0, 1 - d.t / 1.2);
+    ctx.fillStyle = "#9a8f86";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-d.r, -d.r * 0.4);
+    ctx.lineTo(d.r * 0.3, -d.r);
+    ctx.lineTo(d.r, d.r * 0.5);
+    ctx.lineTo(-d.r * 0.5, d.r * 0.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  look.debris = look.debris.filter((d) => d.t < 1.2);
+
   drawRider(ctx, s);
 
   // всплывающие надписи
@@ -236,6 +271,18 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(p.angle);
+  // неуязвимость после комбо: золотое мерцающее сияние (последняя секунда — мигает)
+  if (s.power > 0 && (s.power > 1 || Math.floor(s.time * 10) % 2 === 0)) {
+    const r = 46 + Math.sin(s.time * 12) * 4;
+    const glow = ctx.createRadialGradient(0, -30, 6, 0, -30, r);
+    glow.addColorStop(0, "rgba(255, 236, 140, .85)");
+    glow.addColorStop(0.6, "rgba(246, 213, 92, .35)");
+    glow.addColorStop(1, "rgba(246, 213, 92, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, -30, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
   // доска
@@ -272,7 +319,7 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   ctx.moveTo(-10, -44);
   ctx.quadraticCurveTo(-26, -44 - Math.sin(s.time * 14) * 4, -34, -38);
   ctx.lineWidth = 5;
-  ctx.strokeStyle = "#e0604f";
+  ctx.strokeStyle = s.power > 0 ? "#f2b33d" : "#e0604f";
   ctx.stroke();
   // щит — светящийся пузырь вокруг
   if (s.buffs.shield) {
