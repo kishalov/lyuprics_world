@@ -322,7 +322,7 @@ export default function SafariApp() {
             <div className="safari-overlay">
               <h2>Земли Ыш сафари</h2>
               <p className="safari-hint">
-                <b>Нажмите</b> — прыжок, <b>держите</b> в воздухе — сальто назад.
+                <b>Тап</b> — прыжок, <b>держите</b> — сальто назад.
                 <span className="safari-more">
                   <br />
                   Приземляйтесь ровно по склону. Пробел, стрелка вверх или касание экрана.
