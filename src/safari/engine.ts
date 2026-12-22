@@ -46,11 +46,16 @@ export const PHYS = {
   bounceBoost: 40,
   /** насколько шире камня зона отскока сверху (1 — ровно по камню) */
   bounceReach: 1.6,
+  /** неуязвимость после комбо: с какого комбо включается и на сколько секунд (+ за каждый шаг комбо сверх, до предела) */
+  powerCombo: 3,
+  powerTime: 3,
+  powerPerCombo: 0.5,
+  powerMax: 6,
   /** сколько секунд на земле держится комбо */
   comboTime: 2.5,
 };
 
-export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, bounce: 150, coin: 0 };
+export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, bounce: 150, smash: 50, coin: 0 };
 
 /* ---------- состояние ---------- */
 
@@ -82,6 +87,8 @@ export interface Rock {
   /** высота камня, px */
   h: number;
   done: boolean;
+  /** разбит в неуязвимости — больше не рисуется */
+  broken?: boolean;
 }
 
 export interface RunStats {
@@ -93,6 +100,7 @@ export interface RunStats {
   bestAir: number;
   rocks: number;
   bounces: number;
+  smashed: number;
   score: number;
 }
 
@@ -102,7 +110,8 @@ export type SafariEvent =
   | { t: "coin" }
   | { t: "rock" }
   | { t: "bounce"; points: number; combo: number }
-  | { t: "smash" }
+  | { t: "smash"; x: number; y: number; points: number; power: boolean }
+  | { t: "power"; secs: number }
   | { t: "shield" }
   | { t: "tumble" }
   | { t: "crash" };
@@ -120,6 +129,10 @@ export interface RunState {
   rand: () => number;
   combo: number;
   comboTimer: number;
+  /** сколько секунд ещё длится неуязвимость после комбо */
+  power: number;
+  /** на сколько её включили — для полоски на табло */
+  powerFull: number;
   stats: RunStats;
   startX: number;
   time: number;
@@ -152,7 +165,9 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     rand: rng(seed ^ 0x5bd1e995),
     combo: 0,
     comboTimer: 0,
-    stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, bounces: 0, score: 0 },
+    power: 0,
+    powerFull: 0,
+    stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, bounces: 0, smashed: 0, score: 0 },
     startX: x,
     time: 0,
     over: false,
@@ -209,6 +224,7 @@ export function step(s: RunState, input: Input) {
   const prevY = p.y;
   s.time += dt;
   p.hold = input.down ? p.hold + dt : 0;
+  if (s.power > 0) s.power = Math.max(0, s.power - dt);
 
   if (p.grounded) {
     const slope = T.slope(p.x);
@@ -308,9 +324,18 @@ export function step(s: RunState, input: Input) {
       s.stats.rocks++;
       if (!s.zen) s.stats.score += SCORE.rock;
       s.events.push({ t: "rock" });
+    } else if (s.power > 0) {
+      // неуязвимость: камень разлетается, скорость не теряется, очки и продление комбо
+      rk.broken = true;
+      const points = SCORE.smash * Math.max(1, s.combo);
+      if (!s.zen) s.stats.score += points;
+      if (s.combo) s.comboTimer = PHYS.comboTime;
+      s.stats.smashed++;
+      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points, power: true });
     } else if (char.skillId === "tough") {
+      rk.broken = true;
       p.speed *= 0.8;
-      s.events.push({ t: "smash" });
+      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points: 0, power: false });
     } else fall(s);
   }
 
@@ -347,6 +372,17 @@ export function step(s: RunState, input: Input) {
   }
 }
 
+/** комбо достигло порога — включается (или продлевается) неуязвимость */
+function checkPower(s: RunState) {
+  if (s.combo < PHYS.powerCombo) return;
+  const secs = Math.min(PHYS.powerMax, PHYS.powerTime + (s.combo - PHYS.powerCombo) * PHYS.powerPerCombo);
+  if (secs <= s.power) return;
+  const fresh = s.power <= 0;
+  s.power = secs;
+  s.powerFull = secs;
+  if (fresh) s.events.push({ t: "power", secs });
+}
+
 /** высота верха камня в точке x (купол) */
 function rockTop(s: RunState, rk: Rock, x: number, half = rk.h * 1.05) {
   const k = Math.max(0, 1 - ((x - rk.x) / half) ** 2);
@@ -368,6 +404,7 @@ function bounce(s: RunState, top: number) {
   const points = SCORE.bounce * s.combo;
   if (!s.zen) s.stats.score += points;
   s.events.push({ t: "bounce", points, combo: s.combo });
+  checkPower(s);
 }
 
 function land(s: RunState, gy: number, tolerance: number) {
@@ -404,6 +441,7 @@ function land(s: RunState, gy: number, tolerance: number) {
   p.speed = Math.min(PHYS.maxSpeed * 1.3, Math.max(PHYS.minSpeed, speed));
   p.angle = th;
   if (p.airTime > 0.25 || flips) s.events.push({ t: "land", flips, perfect: perfect && p.airTime > 0.35, points, combo: s.combo });
+  if (flips) checkPower(s);
 }
 
 /** падение: щит, дзен-кувырок или конец забега */
@@ -416,6 +454,7 @@ function fall(s: RunState) {
     p.speed = Math.max(PHYS.minSpeed, p.speed * keep);
     s.combo = 0;
     s.comboTimer = 0;
+    s.power = 0;
     s.events.push(ev);
   };
   if (s.zen) return recover({ t: "tumble" }, 0.5);
