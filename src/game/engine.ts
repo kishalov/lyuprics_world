@@ -128,8 +128,14 @@ export function rarityWeights(detector: Detector, level: number): Record<Rarity,
   const w = {} as Record<Rarity, number>;
   for (const r of [1, 2, 3, 4, 5] as Rarity[]) {
     if (r > detector.maxRarity) w[r] = 0;
-    // самые редкие для этого детектора — чуть чаще, чтобы покупка ощущалась
-    else w[r] = BASE[r] * (1 + (Math.min(level, 12) - 1) * 0.12 * (r - 1)) * (r === detector.maxRarity && r > 1 ? 1.6 : 1);
+    // самые редкие для этого детектора — чуть чаще, чтобы покупка ощущалась;
+    // редкости ниже потолка — чаще настолько, насколько указано в boost детектора
+    else
+      w[r] =
+        BASE[r] *
+        (1 + (Math.min(level, 12) - 1) * 0.12 * (r - 1)) *
+        (r === detector.maxRarity && r > 1 ? 1.6 : 1) *
+        (detector.boost?.[r] ?? 1);
   }
   return w;
 }

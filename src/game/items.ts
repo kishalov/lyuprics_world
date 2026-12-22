@@ -74,14 +74,16 @@ export interface Detector {
   maxRarity: Rarity;
   price: number;
   about: string;
+  /** во сколько раз чаще (или реже, если меньше 1) попадаются редкости ниже потолка детектора; 1 — как у Пищалки */
+  boost?: Partial<Record<Rarity, number>>;
 }
 
 /** Детекторы: каждый следующий открывает более редкие вещички */
 export const DETECTORS: Detector[] = [
   { id: "pishchalka", name: "Пищалка", maxRarity: 2, price: 0, about: "Простенький детектор. Чует обычные и необычные вещички." },
-  { id: "zvonar", name: "Звонарь", maxRarity: 3, price: 150, about: "Звенит возле редких вещичек — и артефактов." },
-  { id: "chuyka", name: "Чуйка", maxRarity: 4, price: 600, about: "Настоящий прибор искателя: находит очень редкие вещички." },
-  { id: "veshichkometr", name: "Вещичкометр", maxRarity: 5, price: 2000, about: "Ловит даже легендарные вещички — те, о которых только шепчутся." },
+  { id: "zvonar", name: "Звонарь", maxRarity: 3, price: 150, about: "Звенит возле редких вещичек — и артефактов.", boost: { 1: 0.7, 2: 1.7 } },
+  { id: "chuyka", name: "Чуйка", maxRarity: 4, price: 600, about: "Настоящий прибор искателя: находит очень редкие вещички.", boost: { 1: 0.5, 2: 1.6, 3: 2.2 } },
+  { id: "veshichkometr", name: "Вещичкометр", maxRarity: 5, price: 2000, about: "Ловит даже легендарные вещички — те, о которых только шепчутся.", boost: { 1: 0.4, 3: 2.6, 4: 3 } },
 ];
 
 /** старые id детекторов → новые (чтобы купленное не пропало из сохранений) */
