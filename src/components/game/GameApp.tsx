@@ -781,16 +781,8 @@ function Detectors({ save, onBuy, onPick }: { save: Save; onBuy: (id: string) =>
           const can = save.coins >= d.price;
           return (
             <li key={d.id} className={"det" + (on ? " on" : "") + (owned ? " owned" : "")}>
-              <svg className="det-pic" viewBox="-30 -30 60 60" aria-hidden="true">
-                <rect x="-14" y="-6" width="28" height="30" rx="6" fill="#fffdf6" stroke="#1c1917" strokeWidth="2.4" />
-                <path d="M0 -6 L0 -22" stroke="#1c1917" strokeWidth="2.4" strokeLinecap="round" />
-                <circle cx="0" cy="-24" r="4" fill={RARITIES[d.maxRarity].color} stroke="#1c1917" strokeWidth="2" />
-                {Array.from({ length: d.maxRarity - 1 }, (_, i) => (
-                  <path key={i} d={`M${-10 - i * 4} ${-24 + i * 3} q-4 ${4} 0 ${8}`} transform={`translate(${0} ${-4})`} fill="none" stroke="#1c1917" strokeWidth="1.8" strokeLinecap="round" />
-                ))}
-                <circle cx="0" cy="6" r="6" fill="#e9efd6" stroke="#1c1917" strokeWidth="2" />
-                <rect x="-8" y="15" width="16" height="4" rx="2" fill={RARITIES[d.maxRarity].color} />
-              </svg>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="det-pic" src={`/game/detectors/${d.id}.webp`} alt="" width={256} height={256} />
               <div className="det-body">
                 <b>{d.name}</b>
                 <p>{d.about}</p>

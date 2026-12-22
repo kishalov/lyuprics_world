@@ -81,7 +81,10 @@ export const DETECTORS: Detector[] = [
   { id: "pishchalka", name: "Пищалка", maxRarity: 2, price: 0, about: "Простенький детектор. Чует обычные и необычные вещички." },
   { id: "zvonar", name: "Звонарь", maxRarity: 3, price: 150, about: "Звенит возле редких вещичек — и артефактов." },
   { id: "chuyka", name: "Чуйка", maxRarity: 4, price: 600, about: "Настоящий прибор искателя: находит очень редкие вещички." },
-  { id: "anomalometr", name: "Аномалометр", maxRarity: 5, price: 2000, about: "Ловит даже легендарные вещички — те, о которых только шепчутся." },
+  { id: "veshichkometr", name: "Вещичкометр", maxRarity: 5, price: 2000, about: "Ловит даже легендарные вещички — те, о которых только шепчутся." },
 ];
+
+/** старые id детекторов → новые (чтобы купленное не пропало из сохранений) */
+export const DETECTOR_RENAMES: Record<string, string> = { anomalometr: "veshichkometr" };
 
 export const getDetector = (id: string) => DETECTORS.find((d) => d.id === id) || DETECTORS[0];
