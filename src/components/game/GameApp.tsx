@@ -71,42 +71,68 @@ function useBeeper(on: boolean) {
 }
 
 /* ---------- искатель с чемоданом и детектором (временный рисунок — заменится на настоящего героя) ---------- */
+// Дусоч — временный рисунок по его листу персонажа (заменится рисунками художника)
+const DUS = { skin: "#b4c0c8", hair: "#6b3f22", sweater: "#2c4255", gold: "#f2b33d", dark: "#3a2a22", ink: "#1c1917" };
 function Hero({ pos, happy, sad, detectorColor }: { pos: Spot; happy: boolean; sad: boolean; detectorColor: string }) {
   const left = isLeft(pos);
+  const up = isUp(pos);
   const [px, py] = CATCH[pos];
-  const shoulder: [number, number] = [left ? 226 : 254, 258];
-  // рука с детектором — с другой стороны
-  const other: [number, number] = [left ? 266 : 214, 270];
+  const shoulder: [number, number] = [left ? 227 : 253, 234];
+  // рука с детектором — с другой стороны, за спиной
+  const back: [number, number] = [left ? 253 : 227, 236];
+  const other: [number, number] = [left ? 266 : 214, 262];
+  const arm = (from: [number, number], to: [number, number]) => (
+    <>
+      <path d={`M${from[0]} ${from[1]} L${to[0]} ${to[1]}`} stroke={DUS.ink} strokeWidth="7.5" strokeLinecap="round" />
+      <path d={`M${from[0]} ${from[1]} L${to[0]} ${to[1]}`} stroke={DUS.sweater} strokeWidth="4.5" strokeLinecap="round" />
+      <circle cx={to[0]} cy={to[1]} r="3.6" fill={DUS.skin} stroke={DUS.ink} strokeWidth="1.6" />
+    </>
+  );
   return (
     <g className="hero">
-      {/* рука с чемоданом */}
-      <path d={`M${shoulder[0]} ${shoulder[1]} L${px} ${py + 12}`} stroke="#1c1917" strokeWidth="5" strokeLinecap="round" />
-      <path d={`M${shoulder[0]} ${shoulder[1]} L${px} ${py + 12}`} stroke="#c0c47c" strokeWidth="2.4" strokeLinecap="round" />
+      {/* рука с детектором */}
+      {arm(back, other)}
+      <g transform={`translate(${other[0]} ${other[1]})`}>
+        <path d="M0 -2 L0 -14" stroke={DUS.ink} strokeWidth="2" />
+        <circle cx="0" cy="-16" r="3" fill={detectorColor} stroke={DUS.ink} strokeWidth="1.4" className="det-lamp" />
+        <rect x="-6" y="0" width="12" height="15" rx="3" fill="#fffdf6" stroke={DUS.ink} strokeWidth="2" />
+      </g>
+      {/* тело: нарисовано лицом влево, вправо — зеркально */}
+      <g transform={`translate(240 0) scale(${left ? 1 : -1} 1) translate(-240 0)`}>
+        {/* ноги и ботинки */}
+        <rect x="230" y="256" width="6" height="32" fill={DUS.dark} stroke={DUS.ink} strokeWidth="1.4" />
+        <rect x="244" y="256" width="6" height="32" fill={DUS.dark} stroke={DUS.ink} strokeWidth="1.4" />
+        <path d="M225 294 q0 -8 6 -8 h6 v8z" fill={DUS.hair} stroke={DUS.ink} strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M239 294 q0 -8 6 -8 h6 v8z" fill={DUS.hair} stroke={DUS.ink} strokeWidth="1.6" strokeLinejoin="round" />
+        {/* свитер */}
+        <path d="M229 226 C221 228 219 236 219 246 L220 262 L260 262 L261 246 C261 236 259 228 251 226 Z" fill={DUS.sweater} stroke={DUS.ink} strokeWidth="2.2" strokeLinejoin="round" />
+        <path d="M221 257 L259 257" stroke={DUS.gold} strokeWidth="2" />
+        <rect x="229" y="219" width="22" height="10" rx="5" fill={DUS.sweater} stroke={DUS.ink} strokeWidth="2" />
+        <path d="M231 225 q9 3 18 0" fill="none" stroke={DUS.gold} strokeWidth="1.8" />
+        {/* голова, ухо, кудри */}
+        <ellipse cx="240" cy="207" rx="12" ry="12.5" fill={DUS.skin} stroke={DUS.ink} strokeWidth="2.2" />
+        <g fill={DUS.hair} stroke={DUS.ink} strokeWidth="1.6">
+          <circle cx="254" cy="208" r="6" />
+          <circle cx="255" cy="198" r="7" />
+          <circle cx="249" cy="190" r="8.5" />
+          <circle cx="239" cy="187" r="9" />
+          <circle cx="229" cy="192" r="8" />
+          <circle cx="226" cy="200" r="5.5" />
+          <circle cx="234" cy="196" r="6" />
+          <circle cx="245" cy="197" r="6.5" />
+        </g>
+        <path d="M254 206 L271 197 L256 213 Z" fill={DUS.skin} stroke={DUS.ink} strokeWidth="1.8" strokeLinejoin="round" />
+        <circle cx="231" cy={up ? 206 : 210} r="1.9" fill={DUS.ink} />
+        <path d={happy ? "M230 214 q3 3 6 0" : sad ? "M230 216 q3 -3 6 0" : "M231 215 l4 0"} fill="none" stroke={DUS.ink} strokeWidth="1.5" strokeLinecap="round" />
+      </g>
+      {/* рука с чемоданом — спереди */}
+      {arm(shoulder, [px + (left ? 10 : -10), py + 6])}
       {/* открытый чемодан: крышка откинута, ловит сверху */}
       <g transform={`translate(${px} ${py})`} className={happy ? "case-hit" : undefined}>
-        <path d={`M${left ? 17 : -17} 2 L${left ? 22 : -22} -16 L${left ? -12 : 12} -16 L${left ? -17 : 17} 2Z`} fill="#b98a5e" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
-        <rect x="-18" y="2" width="36" height="20" rx="3" fill="#8a5a34" stroke="#1c1917" strokeWidth="2.2" />
-        <path d="M-18 8 L18 8" stroke="#1c1917" strokeWidth="1.4" opacity=".5" />
-        <rect x="-4" y="6" width="8" height="5" rx="1" fill="#f6d55c" stroke="#1c1917" strokeWidth="1.2" />
-      </g>
-      {/* рука с детектором */}
-      <path d={`M${left ? 254 : 226} 262 L${other[0]} ${other[1]}`} stroke="#1c1917" strokeWidth="5" strokeLinecap="round" />
-      <g transform={`translate(${other[0]} ${other[1]})`}>
-        <path d="M0 0 L0 -14" stroke="#1c1917" strokeWidth="2" />
-        <circle cx="0" cy="-16" r="3" fill={detectorColor} stroke="#1c1917" strokeWidth="1.4" className="det-lamp" />
-        <rect x="-6" y="-2" width="12" height="15" rx="3" fill="#fffdf6" stroke="#1c1917" strokeWidth="2" />
-      </g>
-      {/* тело */}
-      <g transform={`translate(240 0) scale(${left ? 1 : -1} 1) translate(-240 0)`}>
-        <ellipse cx="229" cy={GROUND - 1} rx="8" ry="4" fill="#1c1917" />
-        <ellipse cx="251" cy={GROUND - 1} rx="8" ry="4" fill="#1c1917" />
-        <path d="M240 236 C262 236 270 256 269 270 C268 286 256 293 240 293 C224 293 212 286 211 270 C210 256 218 236 240 236 Z" fill="#c0c47c" stroke="#1c1917" strokeWidth="2.4" />
-        <path d="M236 238 q-8 -14 -20 -12 q6 10 17 13" fill="#7cbf5a" stroke="#1c1917" strokeWidth="2" strokeLinejoin="round" />
-        <ellipse cx="229" cy="258" rx="5.5" ry="7" fill="#fff" stroke="#1c1917" strokeWidth="1.7" />
-        <ellipse cx="246" cy="258" rx="5.5" ry="7" fill="#fff" stroke="#1c1917" strokeWidth="1.7" />
-        <circle cx="227" cy={isUp(pos) ? 255 : 260} r="2.6" fill="#1c1917" />
-        <circle cx="244" cy={isUp(pos) ? 255 : 260} r="2.6" fill="#1c1917" />
-        <path d={happy ? "M231 273 q6 7 12 0" : sad ? "M231 277 q6 -5 12 0" : "M232 274 q5 3 10 0"} fill="none" stroke="#1c1917" strokeWidth="2" strokeLinecap="round" />
+        <path d={`M${left ? 17 : -17} 2 L${left ? 22 : -22} -16 L${left ? -12 : 12} -16 L${left ? -17 : 17} 2Z`} fill="#9a5e48" stroke={DUS.ink} strokeWidth="2.2" strokeLinejoin="round" />
+        <rect x="-18" y="2" width="36" height="20" rx="3" fill="#7b4a3c" stroke={DUS.ink} strokeWidth="2.2" />
+        <path d="M-18 6 h5 v-4 M18 6 h-5 v-4 M-18 18 h5 v4 M18 18 h-5 v4" fill="none" stroke={DUS.gold} strokeWidth="2.2" />
+        <path d="M-2 9 h4 v3 h3 v4 h-3 v3 h-4 v-3 h-3 v-4 h3z" fill={DUS.gold} stroke={DUS.ink} strokeWidth=".9" />
       </g>
     </g>
   );
