@@ -145,6 +145,7 @@ export default function SafariApp() {
             else if (e.t === "smash") addPopup(lk, s, "Бац!", "#8a6a4a");
             else if (e.t === "tumble") addPopup(lk, s, "Кувырок", "#8a8277");
             else if (e.t === "rock" && !s.zen) addPopup(lk, s, "+20", "#6b5f55");
+            else if (e.t === "bounce") addPopup(lk, s, "Отскок!", "#b06a2e", s.zen ? undefined : `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}`);
           }
           s.events.length = 0;
           if (s.over && ph === "play") {
