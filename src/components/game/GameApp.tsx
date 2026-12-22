@@ -121,6 +121,7 @@ const BELT_ART: Partial<Record<string, { frames: string[]; ms: number; dot?: [nu
   zvonar: { frames: Array.from({ length: 11 }, (_, i) => `/game/belt/zvonar-${i + 1}.webp`), ms: 100 },
   // у Чуйки точка крепления на лбу, а сверху уши — поэтому точка в кадре стоит ниже
   chuyka: { frames: Array.from({ length: 10 }, (_, i) => `/game/belt/chuyka-${i + 1}.webp`), ms: 100, dot: [72, 52] },
+  veshichkometr: { frames: Array.from({ length: 10 }, (_, i) => `/game/belt/veshichkometr-${i + 1}.webp`), ms: 100 },
 };
 
 function BeltDetector({ detectorId, heroFrame }: { detectorId: string; heroFrame: string }) {
