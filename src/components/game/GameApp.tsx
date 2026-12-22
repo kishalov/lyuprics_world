@@ -122,14 +122,65 @@ function Hero({ pos, happy, over = false }: { pos: Spot; happy: boolean; over?: 
 }
 
 /* ---------- облачко; когда из него что-то выпадает — «пыхает» ---------- */
-const Cloud = ({ x, y, puff, flip }: { x: number; y: number; puff: boolean; flip: boolean }) => (
-  <g transform={`translate(${x} ${y}) scale(${flip ? -1 : 1} 1)`}>
-    <g className={puff ? "cloud-puff" : undefined}>
-      <path d="M-30 10 q-7 -15 9 -18 q3 -15 20 -11 q11 -11 24 2 q15 0 11 15 q7 11 -7 13 l-51 0 q-11 0 -6 -1z" fill="#e7defa" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
-      <path d="M-9 0 l3 -3 l3 3 l-3 3z M9 4 l2 -2 l2 2 l-2 2z" fill="#8b5cf6" opacity=".8" />
+/* Облачка художника: у каждого места своё облако со своей анимацией (холст 360×240).
+   Места без рисунка пока показывают временное облачко. */
+const CLOUD_ART: Partial<Record<Spot, { frames: string[]; ms: number; glow: string }>> = {
+  0: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/storm-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // грозовое
+};
+const CLOUD_W = 66, CLOUD_H = 44; // на экране игры (на холсте 1920×1200 — 264×176)
+const GLOW_DEFAULT = "#fff3b0";
+
+function CloudArt({ frames, ms }: { frames: string[]; ms: number }) {
+  const n = useClock(ms);
+  const cur = frames[n % frames.length];
+  return (
+    <>
+      {frames.map((src) => (
+        <image key={src} href={src} x={-CLOUD_W / 2} y={-CLOUD_H / 2 - 4} width={CLOUD_W} height={CLOUD_H} opacity={src === cur ? 1 : 0} />
+      ))}
+    </>
+  );
+}
+
+/* вспышка, когда из облачка выпадает вещичка: свечение позади и свет поверх.
+   glowKey меняется при каждом выпадении — элемент пересоздаётся и анимация играет заново */
+function CloudGlow({ glowKey, color, front }: { glowKey: number; color: string; front?: boolean }) {
+  if (glowKey < 0) return null;
+  const id = `cg-${front ? "f" : "b"}-${color.slice(1)}`;
+  return (
+    <g key={glowKey} className={front ? "cloud-light" : "cloud-glow"}>
+      <defs>
+        <radialGradient id={id}>
+          <stop offset="0" stopColor="#fff" stopOpacity={front ? 0.9 : 1} />
+          <stop offset=".35" stopColor={color} stopOpacity={front ? 0.6 : 0.9} />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="0" cy="-2" rx={front ? 34 : 56} ry={front ? 22 : 40} fill={`url(#${id})`} />
     </g>
-  </g>
-);
+  );
+}
+
+const Cloud = ({ spot, x, y, puff, flip, glowKey }: { spot: Spot; x: number; y: number; puff: boolean; flip: boolean; glowKey: number }) => {
+  const art = CLOUD_ART[spot];
+  const color = art?.glow ?? GLOW_DEFAULT;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <CloudGlow key={`b${glowKey}`} glowKey={glowKey} color={color} />
+      <g className={puff ? "cloud-puff" : undefined}>
+        {art ? (
+          <CloudArt frames={art.frames} ms={art.ms} />
+        ) : (
+          <g transform={`scale(${flip ? -1 : 1} 1)`}>
+            <path d="M-30 10 q-7 -15 9 -18 q3 -15 20 -11 q11 -11 24 2 q15 0 11 15 q7 11 -7 13 l-51 0 q-11 0 -6 -1z" fill="#e7defa" stroke="#1c1917" strokeWidth="2.2" strokeLinejoin="round" />
+            <path d="M-9 0 l3 -3 l3 3 l-3 3z M9 4 l2 -2 l2 2 l-2 2z" fill="#8b5cf6" opacity=".8" />
+          </g>
+        )}
+      </g>
+      <CloudGlow key={`f${glowKey}`} glowKey={glowKey} color={color} front />
+    </g>
+  );
+};
 
 /* ---------- фон художника: небо, облака, три слоя параллакса и анимированная земля ----------
    Все рисунки — на холсте 1920×1200 (экран ×4). Слои обрезаны сверху по пустому месту:
@@ -411,7 +462,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           }),
         )}
         {SPOTS.map((sp) => (
-          <Cloud key={sp} x={CLOUD[sp][0]} y={CLOUD[sp][1]} flip={!isLeft(sp)} puff={!!s && s.tick - s.puffAt[sp] < 1} />
+          <Cloud key={sp} spot={sp} x={CLOUD[sp][0]} y={CLOUD[sp][1]} flip={!isLeft(sp)} puff={!!s && s.tick - s.puffAt[sp] < 1} glowKey={s ? s.puffAt[sp] : -1} />
         ))}
 
         {/* магнит: поле вокруг чемодана */}
