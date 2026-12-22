@@ -6,7 +6,7 @@
    сохранение — в src/game/save.ts.
    ===================================================================== */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { LIVES, SPOTS, STEPS, isLeft, isUp, magnetLeft, magnetOn, move, newGame, step, stepMs, type GameState, type Spot } from "@/game/engine";
 import { CATEGORIES, DETECTORS, ITEMS, RARITIES, getDetector, type Category, type GameItem } from "@/game/items";
 import { EMPTY, addRun, loadSave, writeSave, type Save } from "@/game/save";
@@ -128,34 +128,114 @@ const Cloud = ({ x, y, puff, flip }: { x: number; y: number; puff: boolean; flip
   </g>
 );
 
-/* ---------- фон с параллаксом (временный; заменится рисунками художника) ---------- */
+/* ---------- фон художника: небо, облака, три слоя параллакса и анимированная земля ----------
+   Все рисунки — на холсте 1920×1200 (экран ×4). Слои обрезаны сверху по пустому месту:
+   TOP — сколько пикселей срезано, чтобы поставить слой на своё место. */
+const BG = "/game/bg";
+const LAYERS = [
+  { src: `${BG}/back.webp`, top: 400, k: PARALLAX.far }, // горы
+  { src: `${BG}/middle.webp`, top: 592, k: PARALLAX.mid }, // светлые холмы с кустами
+  { src: `${BG}/front.webp`, top: 704, k: PARALLAX.near }, // холмы с деревьями
+];
+const GROUND_TOP = 848;
+const GROUND_FRAMES = [1, 2, 3, 4].map((n) => `${BG}/ground-${n}.webp`);
+const GROUND_MS = 220; // трава колышется ~4–5 кадров в секунду
+
 function Backdrop({ shift }: { shift: number }) {
-  const t = (k: number) => ({ transform: `translateX(${shift * k}px)` });
   return (
     <>
-      <g className="layer" style={t(PARALLAX.far)}>
-        <rect x="-40" y="0" width={W + 80} height={H} fill="#e3ecd2" />
-        <path d={`M-40 210 Q40 150 110 190 T260 170 T400 185 T${W + 40} 165 L${W + 40} ${H} L-40 ${H}Z`} fill="#d4e2bd" />
-      </g>
-      <g className="layer" style={t(PARALLAX.mid)}>
-        <path d={`M-60 250 Q30 215 120 240 T300 232 T${W + 60} 238 L${W + 60} ${H} L-60 ${H}Z`} fill="#c6d8a6" />
-        {[20, 150, 330, 455].map((x, i) => (
-          <g key={x} transform={`translate(${x} ${238 - (i % 2) * 6})`} opacity=".9">
-            <path d="M0 0 L0 22" stroke="#8a5a34" strokeWidth="4" />
-            <circle cx="0" cy="-8" r="16" fill="#a9c98a" stroke="#1c1917" strokeWidth="1.6" opacity=".7" />
+      <image href={`${BG}/sky.webp`} x="0" y="0" width={W} height={H} preserveAspectRatio="none" />
+      <SkyClouds />
+      {LAYERS.map(({ src, top, k }) => {
+        // слой нарисован ровно по экрану, поэтому чуть увеличиваем его (от низа),
+        // чтобы при сдвиге параллакса не открывались края
+        const pad = Math.abs(shift) * k + 1;
+        const scale = (W + pad * 2) / W;
+        const h = ((1200 - top) / 4) * scale;
+        return (
+          <g key={src} className="layer" style={{ transform: `translateX(${shift * k}px)` }}>
+            <image href={src} x={-pad} y={H - h} width={W + pad * 2} height={h} preserveAspectRatio="none" />
           </g>
-        ))}
-      </g>
+        );
+      })}
     </>
   );
 }
-function Foreground({ shift }: { shift: number }) {
+
+/* земля, на которой стоит Дусоч: не сдвигается, только колышется трава */
+function Ground() {
+  const n = useClock(GROUND_MS);
+  const cur = GROUND_FRAMES[n % GROUND_FRAMES.length];
+  const h = (1200 - GROUND_TOP) / 4;
   return (
-    <g className="layer" style={{ transform: `translateX(${shift * PARALLAX.near}px)` }}>
-      {[-50, 30, 120, 200, 290, 370, 450, 520].map((x, i) => (
-        <path key={x} d={`M${x} ${H} q4 -16 8 -20 q-1 10 3 20 q3 -13 9 -16 q-3 9 0 16z`} fill={i % 2 ? "#7cbf5a" : "#6aa84f"} stroke="#1c1917" strokeWidth="1.4" />
+    <g>
+      {GROUND_FRAMES.map((src) => (
+        <image key={src} href={src} x="0" y={H - h} width={W} height={h} opacity={src === cur ? 1 : 0} />
       ))}
     </g>
+  );
+}
+
+/* облака на небе: время от времени выплывают справа и уплывают влево,
+   на случайной высоте и через случайные промежутки */
+const SKY_CLOUDS = [
+  { src: `${BG}/cloud-1.webp`, w: 418 / 4, h: 99 / 4 },
+  { src: `${BG}/cloud-2.webp`, w: 185 / 4, h: 86 / 4 },
+];
+const SKY = {
+  yMin: 38, yMax: 92, // по высоте — между табло и вершинами гор
+  durMin: 26, durMax: 46, // секунд на перелёт через экран
+  gapMin: 4, gapMax: 12, // секунд между облаками
+};
+type SkyCloud = { id: number; kind: number; y: number; size: number; dur: number; delay: number };
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+function SkyClouds() {
+  const [list, setList] = useState<SkyCloud[]>([]);
+  useEffect(() => {
+    let id = 0;
+    const make = (delay: number): SkyCloud => ({
+      id: id++,
+      kind: Math.random() < 0.5 ? 0 : 1,
+      y: rnd(SKY.yMin, SKY.yMax),
+      size: rnd(0.8, 1.15),
+      dur: rnd(SKY.durMin, SKY.durMax),
+      delay,
+    });
+    // при открытии в небе уже плывут пара облаков (отрицательная задержка — «уже в пути»)
+    setList([make(-rnd(4, 14)), make(-rnd(16, 30))]);
+    let timer: ReturnType<typeof setTimeout>;
+    const spawn = () => {
+      setList((l) => [...l, make(0)]);
+      timer = setTimeout(spawn, rnd(SKY.gapMin, SKY.gapMax) * 1000);
+    };
+    timer = setTimeout(spawn, rnd(2, 6) * 1000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <>
+      {list.map((c) => {
+        const t = SKY_CLOUDS[c.kind];
+        const w = t.w * c.size;
+        return (
+          <g
+            key={c.id}
+            className="sky-cloud"
+            style={
+              {
+                "--from": `${W + 4}px`,
+                "--to": `${-w - 4}px`,
+                animationDuration: `${c.dur}s`,
+                animationDelay: `${c.delay}s`,
+              } as CSSProperties
+            }
+            onAnimationEnd={() => setList((l) => l.filter((x) => x.id !== c.id))}
+          >
+            <image href={t.src} x="0" y={c.y} width={w} height={t.h * c.size} />
+          </g>
+        );
+      })}
+    </>
   );
 }
 
@@ -319,6 +399,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
     return (
       <svg className="lcd" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Экран игры">
         <Backdrop shift={shift} />
+        <Ground />
         {/* «негорящие» места, как на экране электронной игры */}
         {SPOTS.map((sp) =>
           Array.from({ length: STEPS }, (_, k) => {
@@ -363,8 +444,6 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
         )}
 
         <Hero pos={pos} happy={happy} />
-        <path d={`M0 ${GROUND + 1} L${W} ${GROUND + 1}`} stroke="#1c1917" strokeWidth="2.5" />
-        <Foreground shift={shift} />
 
         {/* табло */}
         <rect x="0" y="0" width={W} height="36" fill="#e9efd6" opacity=".7" />
