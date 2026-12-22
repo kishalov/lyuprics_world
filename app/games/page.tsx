@@ -1,0 +1,58 @@
+import Link from "next/link";
+import { SiteHeader } from "@/components/site/SiteNav";
+import { pageMeta } from "@/lib/meta";
+
+export const metadata = pageMeta({
+  title: "Игры",
+  description: "Мини-игры по миру люприков: «Охота за вещичками» и «Земли Ыш сафари».",
+  path: "/games",
+});
+
+const GAMES = [
+  {
+    href: "/games/okhota",
+    name: "Охота за вещичками",
+    pic: "/game/dusoch/idle-1.webp",
+    text: "Дусоч ловит чемоданом вещички, падающие из аномальных облачков. Собирайте коллекцию и покупайте детекторы получше.",
+  },
+  {
+    href: "/games/safari",
+    name: "Земли Ыш сафари",
+    pic: null,
+    text: "Бесконечный спуск по склонам: прыжки, сальто, задания, дзен-режим и герои со своими умениями. Пока прототип.",
+  },
+];
+
+export default function GamesPage() {
+  return (
+    <div className="site">
+      <SiteHeader active="games" />
+      <main className="site-main">
+        <div className="page-title">
+          <h1>Игры</h1>
+          <p>Мини-игры по миру люприков. Прогресс сохраняется в браузере.</p>
+        </div>
+        <ul className="games-list">
+          {GAMES.map((g) => (
+            <li key={g.href}>
+              <Link href={g.href} className="games-card">
+                <span className="games-pic">
+                  {g.pic ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img src={g.pic} alt="" />
+                  ) : (
+                    <span className="games-stub" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="games-text">
+                  <b>{g.name}</b>
+                  <span>{g.text}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </main>
+    </div>
+  );
+}

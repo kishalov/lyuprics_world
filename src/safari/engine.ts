@@ -1,0 +1,356 @@
+/* =====================================================================
+   ЗЕМЛИ ЫШ САФАРИ — ПРАВИЛА И ФИЗИКА
+   Чистая логика без React и рисования: состояние забега + шаг step().
+   Экран вызывает step() с фиксированным шагом (DT) и читает события.
+
+   Управление — одна кнопка:
+     нажал на земле     → прыжок
+     держишь в воздухе  → крутишь сальто назад
+     приземлился ровно  → очки, комбо, ускорение; криво — падение
+   ===================================================================== */
+
+import { getCharacter, type BuffId, type Character } from "./content";
+import { METER, makeTerrain, rng, type Terrain } from "./terrain";
+
+export const DT = 1 / 120;
+
+/* ---------- настройки физики (в пикселях и секундах) ---------- */
+export const PHYS = {
+  gravity: 1150,
+  /** насколько склон разгоняет на земле */
+  slopePush: 900,
+  /** сопротивление воздуха и снега: тормозит тем сильнее, чем быстрее едешь */
+  drag: 0.0006,
+  minSpeed: 230,
+  maxSpeed: 900,
+  jump: 470,
+  /** как быстро тело само выравнивается по склону, если не держать кнопку, 1/с */
+  autoLevel: 3,
+  /** скорость вращения при удержании, рад/с (полный оборот ≈ 0,75 с) */
+  spin: 8.4,
+  /** насколько криво можно приземлиться, рад (≈ 37°) */
+  landTolerance: 0.65,
+  /** «идеальное» приземление, рад (≈ 10°) */
+  perfect: 0.18,
+  /** ускорение за каждое сальто, px/с */
+  flipBoost: 80,
+  perfectBoost: 40,
+  /** сколько секунд на земле держится комбо */
+  comboTime: 2.5,
+};
+
+export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, coin: 0 };
+
+/* ---------- состояние ---------- */
+
+export interface Rider {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** скорость вдоль склона, когда едет по земле */
+  speed: number;
+  angle: number;
+  angVel: number;
+  grounded: boolean;
+  /** сколько повернулся с момента отрыва от земли, рад */
+  rot: number;
+  airTime: number;
+}
+
+export interface Coin {
+  x: number;
+  y: number;
+  taken: boolean;
+}
+
+export interface Rock {
+  x: number;
+  /** высота камня, px */
+  h: number;
+  done: boolean;
+}
+
+export interface RunStats {
+  distance: number;
+  flips: number;
+  coins: number;
+  perfect: number;
+  maxCombo: number;
+  bestAir: number;
+  rocks: number;
+  score: number;
+}
+
+export type SafariEvent =
+  | { t: "jump" }
+  | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
+  | { t: "coin" }
+  | { t: "rock" }
+  | { t: "smash" }
+  | { t: "shield" }
+  | { t: "tumble" }
+  | { t: "crash" };
+
+export interface RunState {
+  terrain: Terrain;
+  char: Character;
+  zen: boolean;
+  buffs: Record<BuffId, boolean>;
+  rider: Rider;
+  coins: Coin[];
+  rocks: Rock[];
+  /** до какого x уже расставлены монетки и камни */
+  genX: number;
+  rand: () => number;
+  combo: number;
+  comboTimer: number;
+  stats: RunStats;
+  startX: number;
+  time: number;
+  over: boolean;
+  events: SafariEvent[];
+}
+
+export interface Input {
+  /** кнопка зажата */
+  down: boolean;
+  /** кнопку только что нажали (один шаг) */
+  pressed: boolean;
+}
+
+export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buffs?: Partial<Record<BuffId, boolean>> }): RunState {
+  const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
+  const terrain = makeTerrain(seed);
+  const buffs = { shield: false, magnet: false, wind: false, ...opts.buffs };
+  const x = 80;
+  const speed = buffs.wind ? 620 : 300;
+  return {
+    terrain,
+    char: getCharacter(opts.charId),
+    zen: !!opts.zen,
+    buffs,
+    rider: { x, y: terrain.y(x), vx: speed, vy: 0, speed, angle: Math.atan(terrain.slope(x)), angVel: 0, grounded: true, rot: 0, airTime: 0 },
+    coins: [],
+    rocks: [],
+    genX: 600,
+    rand: rng(seed ^ 0x5bd1e995),
+    combo: 0,
+    comboTimer: 0,
+    stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, score: 0 },
+    startX: x,
+    time: 0,
+    over: false,
+    events: [],
+  };
+}
+
+/* ---------- расстановка монеток и камней впереди ---------- */
+
+function generate(s: RunState, until: number) {
+  const { terrain: T, rand: r } = s;
+  while (s.genX < until) {
+    const x = s.genX;
+    const roll = r();
+    if (x > 1500 && roll < 0.38) {
+      // камень, а над ним — дуга монеток, подсказывающая прыжок
+      const h = 16 + r() * 10;
+      s.rocks.push({ x, h, done: false });
+      if (!s.zen)
+        for (let i = 0; i < 7; i++) {
+          const cx = x - 120 + i * 40;
+          const lift = 40 + Math.sin((i / 6) * Math.PI) * 70;
+          s.coins.push({ x: cx, y: T.y(cx) - lift, taken: false });
+        }
+      s.genX += 500 + r() * 700;
+    } else if (!s.zen && roll < 0.7) {
+      // дорожка монеток вдоль склона
+      const n = 5 + Math.floor(r() * 5);
+      for (let i = 0; i < n; i++) {
+        const cx = x + i * 34;
+        s.coins.push({ x: cx, y: T.y(cx) - 26, taken: false });
+      }
+      s.genX += n * 34 + 250 + r() * 400;
+    } else s.genX += 300 + r() * 400;
+  }
+}
+
+/* ---------- шаг ---------- */
+
+const wrap = (a: number) => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+
+export function step(s: RunState, input: Input) {
+  if (s.over) return;
+  const dt = DT;
+  const { terrain: T, rider: p, char } = s;
+  const maxSpeed = PHYS.maxSpeed * (s.buffs.wind ? 1.1 : 1);
+  const spin = PHYS.spin * (char.skillId === "spin" ? 1.25 : 1);
+  const tolerance = PHYS.landTolerance * (char.skillId === "lenient" ? 1.5 : 1);
+  const prevX = p.x;
+  s.time += dt;
+
+  if (p.grounded) {
+    const slope = T.slope(p.x);
+    const th = Math.atan(slope);
+    p.speed += (PHYS.slopePush * Math.sin(th) - PHYS.drag * p.speed * p.speed) * dt;
+    p.speed = Math.min(maxSpeed, Math.max(PHYS.minSpeed, p.speed));
+    p.vx = p.speed * Math.cos(th);
+    p.vy = p.speed * Math.sin(th);
+    p.angle = th;
+    p.angVel = 0;
+
+    if (input.pressed) {
+      // прыжок — толчок по нормали к склону
+      p.grounded = false;
+      p.vx += Math.sin(th) * PHYS.jump * 0.35;
+      p.vy -= PHYS.jump;
+      p.rot = 0;
+      p.airTime = 0;
+      s.events.push({ t: "jump" });
+    } else {
+      const nx = p.x + p.vx * dt;
+      const ballistic = p.y + p.vy * dt + 0.5 * PHYS.gravity * dt * dt;
+      if (T.y(nx) > ballistic + 0.5) {
+        // земля уходит вниз быстрее, чем падаем, — слетаем с гребня
+        p.grounded = false;
+        p.rot = 0;
+        p.airTime = 0;
+      } else {
+        p.x = nx;
+        p.y = T.y(nx);
+      }
+    }
+    // комбо гаснет, если долго ехать без трюков
+    if (s.comboTimer > 0 && (s.comboTimer -= dt) <= 0) s.combo = 0;
+  }
+
+  if (!p.grounded) {
+    p.vy += PHYS.gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.airTime += dt;
+    if (input.down) p.angVel = -spin;
+    else p.angVel *= Math.exp(-10 * dt);
+    let turn = p.angVel * dt;
+    if (!input.down) {
+      // отпустил — тело само понемногу выравнивается по склону под собой
+      const target = Math.atan(T.slope(p.x));
+      turn += wrap(target - p.angle) * Math.min(1, PHYS.autoLevel * dt);
+    }
+    p.angle += turn;
+    p.rot += turn;
+
+    const gy = T.y(p.x);
+    if (p.y >= gy) land(s, gy, tolerance);
+  }
+
+  // камни: на земле — удар, в воздухе над ним — засчитан прыжок
+  for (const rk of s.rocks) {
+    if (rk.done || prevX >= rk.x || p.x < rk.x) continue;
+    rk.done = true;
+    const top = T.y(rk.x) - rk.h;
+    if (!p.grounded && p.y < top) {
+      s.stats.rocks++;
+      if (!s.zen) s.stats.score += SCORE.rock;
+      s.events.push({ t: "rock" });
+    } else if (char.skillId === "tough") {
+      p.speed *= 0.8;
+      s.events.push({ t: "smash" });
+    } else fall(s);
+  }
+
+  // монетки
+  const reach = s.buffs.magnet ? 170 : char.skillId === "glow" ? 90 : 0;
+  const cy = p.y - 18;
+  for (const c of s.coins) {
+    if (c.taken) continue;
+    const dx = p.x - c.x,
+      dy = cy - c.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 28) {
+      c.taken = true;
+      s.stats.coins++;
+      s.events.push({ t: "coin" });
+    } else if (d < reach) {
+      // притягиваются к герою
+      const k = Math.min(1, (700 * dt) / d);
+      c.x += dx * k;
+      c.y += dy * k;
+    }
+  }
+
+  // дистанция и очки за неё
+  const dist = Math.max(0, (p.x - s.startX) / METER);
+  if (!s.zen) s.stats.score += Math.max(0, dist - s.stats.distance) * SCORE.perMeter;
+  s.stats.distance = dist;
+
+  // впереди — новые монетки и камни, позади — уборка
+  generate(s, p.x + 2600);
+  if (s.coins.length > 400 || s.rocks.length > 60) {
+    s.coins = s.coins.filter((c) => c.x > p.x - 800);
+    s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
+  }
+}
+
+function land(s: RunState, gy: number, tolerance: number) {
+  const { terrain: T, rider: p } = s;
+  const th = Math.atan(T.slope(p.x));
+  const diff = wrap(p.angle - th);
+  p.y = gy;
+  s.stats.bestAir = Math.max(s.stats.bestAir, p.airTime);
+  if (Math.abs(diff) > tolerance) return fall(s);
+
+  const flips = Math.floor((Math.abs(p.rot) + 0.9) / (Math.PI * 2));
+  const perfect = Math.abs(diff) < PHYS.perfect;
+  // скорость после приземления — проекция на склон
+  let speed = p.vx * Math.cos(th) + p.vy * Math.sin(th);
+  let points = 0;
+  if (flips > 0) {
+    s.combo += flips;
+    s.comboTimer = PHYS.comboTime;
+    s.stats.flips += flips;
+    s.stats.maxCombo = Math.max(s.stats.maxCombo, s.combo);
+    points += SCORE.flip * flips * s.combo;
+    speed += PHYS.flipBoost * flips;
+  }
+  if (perfect && p.airTime > 0.35) {
+    s.stats.perfect++;
+    points += SCORE.perfect * Math.max(1, s.combo);
+    speed += PHYS.perfectBoost;
+    if (s.combo) s.comboTimer = PHYS.comboTime;
+  }
+  points += Math.round(p.airTime * SCORE.airPerSecond);
+  if (!s.zen) s.stats.score += points;
+  p.grounded = true;
+  p.speed = Math.min(PHYS.maxSpeed * 1.15, Math.max(PHYS.minSpeed, speed));
+  p.angle = th;
+  if (p.airTime > 0.25 || flips) s.events.push({ t: "land", flips, perfect: perfect && p.airTime > 0.35, points, combo: s.combo });
+}
+
+/** падение: щит, дзен-кувырок или конец забега */
+function fall(s: RunState) {
+  const { terrain: T, rider: p } = s;
+  const recover = (ev: SafariEvent, keep: number) => {
+    p.grounded = true;
+    p.y = T.y(p.x);
+    p.angle = Math.atan(T.slope(p.x));
+    p.speed = Math.max(PHYS.minSpeed, p.speed * keep);
+    s.combo = 0;
+    s.comboTimer = 0;
+    s.events.push(ev);
+  };
+  if (s.zen) return recover({ t: "tumble" }, 0.5);
+  if (s.buffs.shield) {
+    s.buffs.shield = false;
+    return recover({ t: "shield" }, 0.6);
+  }
+  s.over = true;
+  s.events.push({ t: "crash" });
+}
+
+/** удобная подпись скорости для табло, км/ч */
+export const kmh = (s: RunState) => Math.round((Math.hypot(s.rider.vx, s.rider.vy) / METER) * 3.6);

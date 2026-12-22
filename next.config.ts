@@ -8,7 +8,11 @@ const oldMapRoots = (WORLD.children || []).map((n) => n.id).join("|");
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   async redirects() {
-    return [{ source: `/:place(${oldMapRoots})/:rest*`, destination: "/map/:place/:rest*", permanent: false }];
+    return [
+      { source: `/:place(${oldMapRoots})/:rest*`, destination: "/map/:place/:rest*", permanent: false },
+      // игра «Лови вещички» переехала в раздел игр и теперь называется «Охота за вещичками»
+      { source: "/game", destination: "/games/okhota", permanent: true },
+    ];
   },
 };
 

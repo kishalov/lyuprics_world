@@ -1,0 +1,484 @@
+"use client";
+
+/* =====================================================================
+   ЗЕМЛИ ЫШ САФАРИ — ЭКРАН ИГРЫ
+   Вкладки: Играть / Задания / Магазин / Герои.
+   Забег живёт в ref-ах и рисуется на canvas каждый кадр; React отвечает
+   только за меню, табло (обновляется ~10 раз в секунду) и итоги.
+   ===================================================================== */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import "../game/game.css";
+import "./safari.css";
+import { BUFFS, CHARACTERS, LEVELS, getCharacter, type BuffId, type Character } from "@/safari/content";
+import { DT, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
+import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
+import { VIEW_H, VIEW_W, addPopup, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
+
+type Tab = "play" | "missions" | "shop" | "heroes";
+type Phase = "menu" | "play" | "paused" | "over";
+
+/** после падения столько мс кнопки не запускают новый забег — чтобы успеть посмотреть итоги */
+const OVER_LOCK_MS = 1000;
+
+function Coin({ size = 20 }: { size?: number }) {
+  return (
+    <svg className="coin" width={size} height={size} viewBox="-12 -12 24 24" aria-hidden="true">
+      <circle r="10" fill="#f6d55c" stroke="#1c1917" strokeWidth="2.4" />
+      <path d="M-3 -5 v10 M3 -5 v10" stroke="#1c1917" strokeWidth="2" strokeLinecap="round" opacity=".5" />
+    </svg>
+  );
+}
+
+const fmt = (n: number) => Math.round(n).toLocaleString("ru");
+
+export default function SafariApp() {
+  const [save, setSave] = useState<SafariSave>(EMPTY_SAFARI);
+  const [ready, setReady] = useState(false);
+  const [tab, setTab] = useState<Tab>("play");
+  const [phase, setPhase] = useState<Phase>("menu");
+  const [zen, setZen] = useState(false);
+  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0 });
+  const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean }) | null>(null);
+
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const run = useRef<RunState | null>(null);
+  const look = useRef<Look | null>(null);
+  const input = useRef<Input>({ down: false, pressed: false });
+  const phaseRef = useRef<Phase>("menu");
+  const lockUntil = useRef(0);
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+    phaseRef.current = phase;
+  }, [save, phase]);
+
+  /* ---------- сохранение ---------- */
+  useEffect(() => {
+    setSave(loadSafari());
+    setReady(true);
+    setHandFont(getComputedStyle(document.body).getPropertyValue("--hand"));
+  }, []);
+  useEffect(() => {
+    if (ready) writeSafari(save);
+  }, [save, ready]);
+
+  const char = getCharacter(save.char);
+
+  /* фон меню: тот же склон, герой катится сам в дзен-режиме */
+  const demo = useCallback(() => {
+    run.current = newRun({ charId: saveRef.current.char, zen: true });
+    look.current = newLook(run.current.terrain.seed);
+  }, []);
+  useEffect(() => {
+    if (ready && !run.current) demo();
+  }, [ready, demo]);
+
+  /* ---------- старт и конец забега ---------- */
+  const start = useCallback(() => {
+    if (Date.now() < lockUntil.current) return;
+    const s = saveRef.current;
+    const buffs: Partial<Record<BuffId, boolean>> = {};
+    if (!zen) for (const b of BUFFS) buffs[b.id] = !!s.equip[b.id] && (s.buffs[b.id] || 0) > 0;
+    run.current = newRun({ charId: s.char, zen, buffs });
+    look.current = newLook(run.current.terrain.seed);
+    input.current = { down: false, pressed: false };
+    setResult(null);
+    setPhase("play");
+  }, [zen]);
+
+  const finish = useCallback((r: RunState) => {
+    const s = saveRef.current;
+    const took = (id: BuffId) => !r.zen && !!s.equip[id] && (s.buffs[id] || 0) > 0;
+    // щит тратится, только если спас; магнит и ветер — сразу за забег
+    const used = { shield: took("shield") && !r.buffs.shield, magnet: took("magnet"), wind: took("wind") };
+    const res = applyRun(s, r.stats, used, r.zen);
+    setSave(res.save);
+    setResult({ ...res, score: r.stats.score, dist: r.stats.distance, coins: r.stats.coins, zen: r.zen });
+    lockUntil.current = Date.now() + OVER_LOCK_MS;
+    setPhase("over");
+  }, []);
+
+  /* ---------- игровой цикл ---------- */
+  useEffect(() => {
+    if (tab !== "play" || !ready) return;
+    const cv = canvas.current!;
+    const ctx = cv.getContext("2d")!;
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    let hudT = 0;
+    let demoJump = 0;
+
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const s = run.current;
+      const lk = look.current;
+      if (!s || !lk) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      const ph = phaseRef.current;
+      if (ph !== "paused") {
+        acc += dt;
+        while (acc >= DT) {
+          acc -= DT;
+          let inp = input.current;
+          if (ph !== "play") {
+            // в меню и после падения склон катится сам: изредка прыжок
+            demoJump -= DT;
+            const jump = s.rider.grounded && demoJump <= 0;
+            if (jump) demoJump = 2 + Math.random() * 3;
+            inp = { down: false, pressed: jump };
+          }
+          if (ph === "over" && s.over) break;
+          step(s, inp);
+          input.current.pressed = false;
+          for (const e of s.events) {
+            if (ph !== "play") continue;
+            if (e.t === "land" && (e.flips || e.perfect)) {
+              const title = e.flips ? (e.flips > 1 ? `Сальто ×${e.flips}!` : "Сальто!") : "Идеально!";
+              const sub = `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}${e.flips && e.perfect ? " · идеально" : ""}`;
+              addPopup(lk, s, title, e.flips ? "#e0604f" : "#2d8d5f", sub);
+            } else if (e.t === "shield") addPopup(lk, s, "Термосок спас!", "#3b8fb5");
+            else if (e.t === "smash") addPopup(lk, s, "Бац!", "#8a6a4a");
+            else if (e.t === "tumble") addPopup(lk, s, "Кувырок", "#8a8277");
+            else if (e.t === "rock" && !s.zen) addPopup(lk, s, "+20", "#6b5f55");
+          }
+          s.events.length = 0;
+          if (s.over && ph === "play") {
+            finish(s);
+            break;
+          }
+        }
+        moveCamera(lk, s, dt);
+      }
+
+      // canvas под размер блока и плотность экрана
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.round(cv.clientWidth * dpr);
+      const h = Math.round((w * VIEW_H) / VIEW_W);
+      if (cv.width !== w || cv.height !== h) {
+        cv.width = w;
+        cv.height = h;
+      }
+      ctx.setTransform(w / VIEW_W, 0, 0, h / VIEW_H, 0, 0);
+      draw(ctx, s, lk, ph === "paused" ? 0 : dt);
+
+      hudT += dt;
+      if (hudT > 0.1 && ph === "play") {
+        hudT = 0;
+        setHud({ score: s.stats.score, coins: s.stats.coins, dist: s.stats.distance, combo: s.combo, kmh: kmh(s) });
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [tab, ready, finish]);
+
+  /* ---------- управление: одна кнопка ---------- */
+  const press = useCallback(() => {
+    const ph = phaseRef.current;
+    if (ph === "menu" || ph === "over") return start();
+    if (ph === "paused") return setPhase("play");
+    input.current.down = true;
+    input.current.pressed = true;
+  }, [start]);
+  const release = useCallback(() => {
+    input.current.down = false;
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "play") return;
+    const down = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Enter") {
+        e.preventDefault();
+        press();
+      } else if (e.code === "Escape" || e.code === "KeyP") {
+        if (phaseRef.current === "play") setPhase("paused");
+        else if (phaseRef.current === "paused") setPhase("play");
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Enter") release();
+    };
+    const blur = () => {
+      release();
+      if (phaseRef.current === "play") setPhase("paused");
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, [tab, press, release]);
+
+  const openTab = (t: Tab) => {
+    if (phase === "play") setPhase("paused");
+    setTab(t);
+  };
+
+  /* ---------- магазин и герои ---------- */
+  const buyBuff = (id: BuffId) => {
+    const b = BUFFS.find((x) => x.id === id)!;
+    if (save.coins < b.price) return;
+    setSave({ ...save, coins: save.coins - b.price, buffs: { ...save.buffs, [id]: (save.buffs[id] || 0) + 1 }, equip: { ...save.equip, [id]: true } });
+  };
+  const toggleEquip = (id: BuffId) => setSave({ ...save, equip: { ...save.equip, [id]: !save.equip[id] } });
+  const unlockState = (c: Character) => {
+    if (save.chars.includes(c.id)) return "own";
+    if (c.unlock.level && save.level < c.unlock.level) return "level";
+    return "buy";
+  };
+  const pickChar = (c: Character) => {
+    const st = unlockState(c);
+    if (st === "own") {
+      setSave({ ...save, char: c.id });
+      if (phase !== "play" && phase !== "paused") demo();
+      return;
+    }
+    if (st === "level") return;
+    const price = c.unlock.price || 0;
+    if (save.coins < price) return;
+    setSave({ ...save, coins: save.coins - price, chars: [...save.chars, c.id], char: c.id });
+  };
+  // персонажи, у которых условие — только уровень, открываются сами
+  useEffect(() => {
+    if (!ready) return;
+    const free = CHARACTERS.filter((c) => !save.chars.includes(c.id) && !c.unlock.price && (c.unlock.level || 0) <= save.level);
+    if (free.length) setSave((s) => ({ ...s, chars: [...s.chars, ...free.map((c) => c.id)] }));
+  }, [ready, save.level, save.chars]);
+
+  const missions = currentMissions(save);
+  const allDone = save.level > LEVELS.length;
+
+  return (
+    <div className="game safari">
+      <div className="game-top">
+        <nav className="game-tabs" aria-label="Разделы игры">
+          {(
+            [
+              ["play", "Играть"],
+              ["missions", "Задания"],
+              ["shop", "Магазин"],
+              ["heroes", "Герои"],
+            ] as [Tab, string][]
+          ).map(([k, label]) => (
+            <button key={k} className={tab === k ? "on" : undefined} onClick={() => openTab(k)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+        <span className="game-wallet" title="Монетки — собираются на склоне">
+          <Coin size={22} /> {fmt(save.coins)}
+        </span>
+      </div>
+
+      {tab === "play" && (
+        <div
+          className="safari-screen"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            e.preventDefault();
+            press();
+          }}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onPointerLeave={release}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <canvas ref={canvas} className="safari-canvas" aria-label="Склон Земель Ыш" />
+
+          {phase === "play" || phase === "paused" ? (
+            <>
+              {!zen && (
+                <div className="safari-hud">
+                  <span className="hud-score">{fmt(hud.score)}</span>
+                  <span className="hud-right">
+                    <span>
+                      <Coin size={18} /> {hud.coins}
+                    </span>
+                    <span>{fmt(hud.dist)} м</span>
+                  </span>
+                  {hud.combo > 1 && <span className="hud-combo">комбо ×{hud.combo}</span>}
+                </div>
+              )}
+              <button className="safari-pause" onClick={() => setPhase(phase === "paused" ? "play" : "paused")}>
+                {phase === "paused" ? "Дальше" : "Пауза"}
+              </button>
+              {phase === "paused" && (
+                <div className="safari-overlay">
+                  <h2>Пауза</h2>
+                  <p>Нажмите, чтобы продолжить</p>
+                </div>
+              )}
+            </>
+          ) : phase === "menu" ? (
+            <div className="safari-overlay">
+              <h2>Земли Ыш сафари</h2>
+              <p className="safari-hint">
+                <b>Нажмите</b> — прыжок, <b>держите</b> в воздухе — сальто назад.
+                <span className="safari-more">
+                  <br />
+                  Приземляйтесь ровно по склону. Пробел, стрелка вверх или касание экрана.
+                </span>
+              </p>
+              <p className="safari-who">
+                {char.name}: {char.skill}
+              </p>
+              <div className="safari-modes">
+                <button className={!zen ? "on" : undefined} onClick={() => setZen(false)}>
+                  Обычный
+                </button>
+                <button className={zen ? "on" : undefined} onClick={() => setZen(true)}>
+                  Дзен
+                </button>
+              </div>
+              {zen ? (
+                <p className="safari-small">Без очков, монеток и падений — просто катиться.</p>
+              ) : (
+                <BuffLine save={save} />
+              )}
+              <button className="safari-go" onClick={start}>
+                Поехали!
+              </button>
+            </div>
+          ) : (
+            result && (
+              <div className="safari-overlay">
+                <h2>{result.zen ? "Хорошо покатались" : "Падение!"}</h2>
+                {!result.zen && (
+                  <>
+                    <p className="safari-big">{fmt(result.score)} очков</p>
+                    <p>
+                      {fmt(result.dist)} м · <Coin size={16} /> +{result.coins}
+                      {result.score >= save.best && result.score > 0 ? " · рекорд!" : ""}
+                    </p>
+                    {result.completed.map((m) => (
+                      <p key={m.id} className="safari-done">
+                        ✓ {m.text}
+                      </p>
+                    ))}
+                    {result.levelUp && (
+                      <p className="safari-level">
+                        Уровень {result.levelUp}! +{result.reward} монеток
+                      </p>
+                    )}
+                  </>
+                )}
+                <button className="safari-go" onClick={start}>
+                  Ещё раз
+                </button>
+                <button className="safari-link" onClick={() => setPhase("menu")}>
+                  В меню
+                </button>
+              </div>
+            )
+          )}
+        </div>
+      )}
+
+      {tab === "missions" && (
+        <div className="safari-panel">
+          <h2>{allDone ? "Все задания выполнены!" : `Уровень ${save.level}`}</h2>
+          {!allDone && <p className="safari-small">Выполните все три — получите {100 * save.level} монеток и следующий уровень.</p>}
+          <ul className="safari-missions">
+            {missions.map((m) => {
+              const done = save.done.includes(m.id);
+              const prog = missionProgress(save, m);
+              return (
+                <li key={m.id} className={done ? "done" : undefined}>
+                  <span className="mark">{done ? "✓" : ""}</span>
+                  <span>
+                    {m.text}
+                    {m.scope === "total" && !done && (
+                      <small>
+                        {" "}
+                        {fmt(prog)} / {fmt(m.n)}
+                      </small>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="safari-small">
+            Рекорд: {fmt(save.best)} очков · дальше всех: {fmt(save.bestDistance)} м · забегов: {save.runs}
+          </p>
+        </div>
+      )}
+
+      {tab === "shop" && (
+        <div className="safari-panel">
+          <h2>Магазин</h2>
+          <p className="safari-small">Бафы покупаются заранее и берутся в забег. В дзен-режиме не тратятся.</p>
+          <ul className="safari-cards">
+            {BUFFS.map((b) => {
+              const n = save.buffs[b.id] || 0;
+              return (
+                <li key={b.id}>
+                  <b>{b.name}</b>
+                  <span>{b.about}</span>
+                  <span className="safari-small">В запасе: {n}</span>
+                  <div className="safari-row">
+                    <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBuff(b.id)}>
+                      Купить · <Coin size={15} /> {b.price}
+                    </button>
+                    {n > 0 && (
+                      <label className="safari-check">
+                        <input type="checkbox" checked={!!save.equip[b.id]} onChange={() => toggleEquip(b.id)} /> брать в забег
+                      </label>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {tab === "heroes" && (
+        <div className="safari-panel">
+          <h2>Герои</h2>
+          <ul className="safari-cards">
+            {CHARACTERS.map((c) => {
+              const st = unlockState(c);
+              return (
+                <li key={c.id} className={save.char === c.id ? "picked" : undefined}>
+                  <span className="safari-swatch" style={{ background: c.body, borderColor: c.board }} aria-hidden="true" />
+                  <b>{c.name}</b>
+                  <span>{c.skill}</span>
+                  {st === "own" ? (
+                    <button className="safari-btn" disabled={save.char === c.id} onClick={() => pickChar(c)}>
+                      {save.char === c.id ? "Выбран" : "Выбрать"}
+                    </button>
+                  ) : st === "level" ? (
+                    <span className="safari-small">
+                      Откроется на {c.unlock.level} уровне заданий{c.unlock.price ? `, потом — за ${c.unlock.price} монеток` : ""}
+                    </span>
+                  ) : (
+                    <button className="safari-btn" disabled={save.coins < (c.unlock.price || 0)} onClick={() => pickChar(c)}>
+                      Открыть · <Coin size={15} /> {c.unlock.price}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** какие бафы возьмутся в забег */
+function BuffLine({ save }: { save: SafariSave }) {
+  const on = BUFFS.filter((b) => save.equip[b.id] && (save.buffs[b.id] || 0) > 0);
+  if (!on.length) return <p className="safari-small">Бафы можно купить в магазине.</p>;
+  return <p className="safari-small">С собой: {on.map((b) => b.name).join(", ")}</p>;
+}

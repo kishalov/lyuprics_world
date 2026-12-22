@@ -611,7 +611,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
         {!s && (
           <g textAnchor="middle">
             <text x={W / 2} y="110" className="lcd-title">
-              Лови вещички!
+              Охота за вещичками!
             </text>
             <text x={W / 2} y="138" className="lcd-text" fontSize="14">
               детектор «{detector.name}»{save.best > 0 ? ` · рекорд ${save.best}` : ""}

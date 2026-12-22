@@ -71,6 +71,18 @@ export function ComicIcon() {
   );
 }
 
+/** Игры: пульт с кнопками */
+export function GameIcon() {
+  return (
+    <svg className="ic" viewBox="0 0 48 48" aria-hidden="true">
+      <path className="ic-paper" {...S} d="M14 15 H34 Q43 15 44 25 L45 32 Q46 38 40 38 Q37 38 34 33 H14 Q11 38 8 38 Q2 38 3 32 L4 25 Q5 15 14 15 Z" />
+      <path {...S} d="M14 21 V29 M10 25 H18" />
+      <circle className="ic-berry" {...S} cx="32" cy="23" r="2.4" />
+      <circle className="ic-hi" {...S} cx="37" cy="28" r="2.4" />
+    </svg>
+  );
+}
+
 /** Значок раздела. Новый значок: добавьте case здесь и название в ICONS (src/data/encyclopedia.ts) */
 export function SectionIcon({ icon }: { icon: IconKey }) {
   switch (icon) {
