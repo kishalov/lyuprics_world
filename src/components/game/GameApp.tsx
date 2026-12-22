@@ -37,7 +37,10 @@ const at = (sp: Spot, k: number): [number, number] => {
   const [cx, cy] = CLOUD[sp];
   const [px, py] = CATCH[sp];
   const t = (k + 0.55) / STEPS;
-  return [cx + (px - cx) * t, cy + 14 + (py - 6 - cy - 14) * Math.pow(t, 1.5)];
+  // округляем до сотых: Math.pow на сервере и в браузере может дать разные последние знаки,
+  // и React ругается, что разметка не совпала
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  return [r2(cx + (px - cx) * t), r2(cy + 14 + (py - 6 - cy - 14) * Math.pow(t, 1.5))];
 };
 const GROUND = 294;
 /** параллакс: насколько слой уходит, когда искатель поворачивается к другой стороне */
@@ -526,7 +529,19 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           </g>
         )}
 
-        {/* летящие вещички */}
+        {/* разбилось */}
+        {brokenNow && (
+          <g transform={`translate(${CATCH[brokenNow.spot][0] + (isLeft(brokenNow.spot) ? -34 : 34)} ${GROUND - 4})`} className="splat">
+            <path d="M-20 4 l7 -9 l5 5 l6 -11 l6 9 l7 -5 l6 11z" fill={brokenNow.item.color} stroke="#1c1917" strokeWidth="2" strokeLinejoin="round" />
+            <text x="0" y="-22" textAnchor="middle" className="lcd-text" fontSize="17">
+              ой!
+            </text>
+          </g>
+        )}
+
+        {s?.phase !== "over" && <Hero pos={pos} happy={happy} detectorId={detector.id} />}
+
+        {/* летящие вещички — поверх Дусоча и чемодана */}
         {s?.falling.map((f) => {
           const [x, y] = at(f.spot, f.step);
           return (
@@ -540,17 +555,6 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           );
         })}
 
-        {/* разбилось */}
-        {brokenNow && (
-          <g transform={`translate(${CATCH[brokenNow.spot][0] + (isLeft(brokenNow.spot) ? -34 : 34)} ${GROUND - 4})`} className="splat">
-            <path d="M-20 4 l7 -9 l5 5 l6 -11 l6 9 l7 -5 l6 11z" fill={brokenNow.item.color} stroke="#1c1917" strokeWidth="2" strokeLinejoin="round" />
-            <text x="0" y="-22" textAnchor="middle" className="lcd-text" fontSize="17">
-              ой!
-            </text>
-          </g>
-        )}
-
-        {s?.phase !== "over" && <Hero pos={pos} happy={happy} detectorId={detector.id} />}
 
         {/* табло */}
         <rect x="0" y="0" width={W} height="36" fill="#e9efd6" opacity=".7" />

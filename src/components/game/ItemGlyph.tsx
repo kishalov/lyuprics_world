@@ -5,8 +5,39 @@ import { RARITIES, type GameItem } from "@/game/items";
 
 const INK = "#1c1917";
 
+/** Рисунки художника: id вещички → картинка 256×256 в public/game/items.
+    Вещички без рисунка рисуются временным значком по категории. */
+const ITEM_ART: Record<string, string> = {
+  ovsyanka: "/game/items/ovsyanka.webp",
+  serdceyagoda: "/game/items/serdceyagoda.webp",
+};
+/** размер рисунка внутри значка (временные значки — около 40) */
+const ART_SIZE = 48;
+/** силуэт для ещё не найденной вещички: рисунок, залитый серым */
+const SILHOUETTE_ID = "item-silhouette";
+export function ItemSilhouetteFilter() {
+  return (
+    <filter id={SILHOUETTE_ID}>
+      <feFlood floodColor="#d9d3c7" />
+      <feComposite in2="SourceAlpha" operator="in" />
+    </filter>
+  );
+}
+
 /** Рисует вещичку с центром в (0,0), размером ~ 40×40. Для вставки внутрь <svg> */
 export function ItemShape({ item, unknown }: { item: GameItem; unknown?: boolean }) {
+  const art = ITEM_ART[item.id];
+  if (art)
+    return (
+      <image
+        href={art}
+        x={-ART_SIZE / 2}
+        y={-ART_SIZE / 2}
+        width={ART_SIZE}
+        height={ART_SIZE}
+        filter={unknown ? `url(#${SILHOUETTE_ID})` : undefined}
+      />
+    );
   const fill = unknown ? "#d9d3c7" : item.color;
   const s = { stroke: INK, strokeWidth: 2.4, strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
   const shine = unknown ? null : <path d="M-7 -8 q3 -4 8 -4" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" opacity=".75" />;
@@ -45,6 +76,11 @@ export default function ItemGlyph({ item, size = 56, unknown }: { item: GameItem
   const r = RARITIES[item.rarity];
   return (
     <svg className="glyph" width={size} height={size} viewBox="-26 -26 52 52" aria-hidden="true">
+      {unknown && ITEM_ART[item.id] && (
+        <defs>
+          <ItemSilhouetteFilter />
+        </defs>
+      )}
       <circle cx="0" cy="0" r="24" fill={unknown ? "#efe9dd" : "#fff"} stroke={unknown ? "#c9c2b5" : r.color} strokeWidth="2.5" strokeDasharray={unknown ? "4 4" : undefined} />
       <ItemShape item={item} unknown={unknown} />
       {unknown && (
