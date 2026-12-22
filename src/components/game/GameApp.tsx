@@ -337,6 +337,15 @@ function SkyClouds() {
   );
 }
 
+/** «10 секунд», «3 секунды», «1,5 секунды» */
+function secondsText(ms: number) {
+  const sec = ms / 1000;
+  if (!Number.isInteger(sec)) return `${String(sec).replace(".", ",")} секунды`;
+  const n10 = sec % 10, n100 = sec % 100;
+  const word = n10 === 1 && n100 !== 11 ? "секунду" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "секунды" : "секунд";
+  return `${sec} ${word}`;
+}
+
 /* ---------- магнит: подкова, красная с серебряными концами ---------- */
 function MagnetShape() {
   return (
@@ -409,7 +418,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           if (e.first) setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + e.spot, item: e.item, title: "Новая вещичка!", text: e.item.name }]);
         } else if (e.t === "bonus") {
           beep("magnet");
-          setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + 9, title: "Магнит!", text: "3 секунды всё летит к вам" }]);
+          setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + 9, title: "Магнит!", text: `${secondsText(next.magnetFor)} всё летит к вам` }]);
         } else if (e.t === "miss") beep("miss");
         else if (e.t === "level") beep("level");
         else if (e.t === "over") beep("over");

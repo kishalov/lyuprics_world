@@ -25,8 +25,10 @@ export const PER_LEVEL = 8;
 
 /* ---------- бонусы ---------- */
 export type Bonus = "magnet";
-/** магнит: сколько длится, мс игрового времени */
-export const MAGNET_MS = 3000;
+/** магнит: сколько длится, мс — зависит от скорости игры.
+    В начале, когда вещички падают медленно, — MAGNET_MAX_MS, на самой высокой скорости — MAGNET_MIN_MS, между ними — плавно. */
+export const MAGNET_MAX_MS = 10000;
+export const MAGNET_MIN_MS = 3000;
 /** шанс, что из облачка выпадет магнит, а не вещичка */
 const MAGNET_CHANCE = 0.025;
 /** магнит не появляется в самом начале и не чаще, чем раз в столько шагов */
@@ -76,6 +78,8 @@ export interface GameState {
   time: number;
   /** до какого момента игрового времени работает магнит */
   magnetUntil: number;
+  /** на сколько включён последний пойманный магнит, мс — для полоски */
+  magnetFor: number;
   /** шаг, когда последний раз выпал магнит */
   lastMagnetTick: number;
   tick: number;
@@ -104,6 +108,7 @@ export function newGame(detector: Detector, known: Iterable<string>): GameState 
     puffAt: { 0: -9, 1: -9, 2: -9, 3: -9 },
     time: 0,
     magnetUntil: 0,
+    magnetFor: 0,
     lastMagnetTick: -99,
     tick: 0,
     sinceSpawn: 99,
@@ -116,7 +121,14 @@ export function newGame(detector: Detector, known: Iterable<string>): GameState 
 }
 
 /** Длительность шага, мс: с 650 до 210 */
-export const stepMs = (s: GameState) => Math.max(210, 650 - (s.level - 1) * 42);
+const STEP_SLOW = 650; // шаг на 1-м уровне, мс
+const STEP_FAST = 210; // самый быстрый шаг, мс
+export const stepMs = (s: GameState) => Math.max(STEP_FAST, STEP_SLOW - (s.level - 1) * 42);
+/** Сколько будет работать магнит, если поймать его сейчас, мс (округлено до полсекунды) */
+export const magnetDuration = (s: GameState) => {
+  const k = (stepMs(s) - STEP_FAST) / (STEP_SLOW - STEP_FAST); // 1 — медленно, 0 — быстрее некуда
+  return Math.round((MAGNET_MIN_MS + k * (MAGNET_MAX_MS - MAGNET_MIN_MS)) / 500) * 500;
+};
 /** Сколько вещичек сразу может лететь */
 const maxFalling = (level: number) => Math.min(4, 1 + Math.floor((level + 1) / 2));
 /** Через сколько шагов появляется новая */
@@ -161,7 +173,7 @@ export function rollItem(detector: Detector, level: number, rnd = Math.random): 
 /** Работает ли магнит */
 export const magnetOn = (s: GameState) => s.time < s.magnetUntil;
 /** Сколько магниту осталось, 0…1 */
-export const magnetLeft = (s: GameState) => Math.max(0, Math.min(1, (s.magnetUntil - s.time) / MAGNET_MS));
+export const magnetLeft = (s: GameState) => Math.max(0, Math.min(1, (s.magnetUntil - s.time) / (s.magnetFor || MAGNET_MIN_MS)));
 
 /** Поднять чемодан к облачку */
 export function move(s: GameState, pos: Spot): GameState {
@@ -173,7 +185,7 @@ export function move(s: GameState, pos: Spot): GameState {
 export function step(s: GameState, rnd = Math.random): GameState {
   if (s.phase !== "play") return s;
   const events: GameEvent[] = [];
-  let { score, coins, lives, level, caughtTotal, broken, caughtAt, uid, sinceSpawn, lastSpot, magnetUntil, lastMagnetTick } = s;
+  let { score, coins, lives, level, caughtTotal, broken, caughtAt, uid, sinceSpawn, lastSpot, magnetUntil, magnetFor, lastMagnetTick } = s;
   const time = s.time + stepMs(s);
   /** магнит работал в этот шаг: всё летящее тянется к чемодану */
   const pulling = s.time < s.magnetUntil;
@@ -193,7 +205,8 @@ export function step(s: GameState, rnd = Math.random): GameState {
     if (f.bonus) {
       // бонус: поймал — включился; не поймал — просто пропал, жизнь не теряется
       if (f.spot === s.pos) {
-        magnetUntil = time + MAGNET_MS;
+        magnetFor = magnetDuration(s);
+        magnetUntil = time + magnetFor;
         events.push({ t: "bonus", bonus: f.bonus, spot: f.spot });
       }
       continue;
@@ -256,6 +269,7 @@ export function step(s: GameState, rnd = Math.random): GameState {
     puffAt,
     time,
     magnetUntil,
+    magnetFor,
     lastMagnetTick,
     tick: s.tick + 1,
     sinceSpawn,
