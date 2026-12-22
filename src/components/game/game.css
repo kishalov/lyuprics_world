@@ -142,3 +142,15 @@
   .device-row { display: block; }
   .device-pad button { height: 78px; flex: 1; }
 }
+
+/* ---------- магнит ---------- */
+.lcd g.pulled { transition: transform .22s cubic-bezier(.3, .8, .4, 1); }
+.lcd g.bonus .magnet-glow { animation: magGlow .6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+@keyframes magGlow { to { opacity: .75; scale: 1.25; } }
+.magnet-field ellipse { fill: none; stroke: #e0604f; stroke-width: 2; stroke-dasharray: 5 6; opacity: .55; animation: magSpin 1.2s linear infinite; }
+.magnet-field ellipse + ellipse { animation-direction: reverse; opacity: .4; }
+.magnet-field { transition: transform .09s linear; }
+@keyframes magSpin { to { stroke-dashoffset: -44; } }
+.magnet-bar { transition: width .2s linear; }
+.toast-bonus small { color: #e0604f; }
+@media (prefers-reduced-motion: reduce) { .magnet-field ellipse, .lcd g.bonus .magnet-glow { animation: none; } }
