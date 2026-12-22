@@ -46,7 +46,7 @@ const GROUND = 294;
 /** сколько после проигрыша кнопки не запускают новую игру, мс */
 const OVER_LOCK_MS = 1500;
 /** размер падающей вещички: значок ~48 × ITEM_SCALE в координатах экрана игры */
-const ITEM_SCALE = 1.2;
+const ITEM_SCALE = 0.9;
 /** параллакс: насколько слой уходит, когда искатель поворачивается к другой стороне */
 const PARALLAX = { far: 6, mid: 12, near: 24 };
 
@@ -770,7 +770,19 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
         </div>
       )}
 
-      {tab === "collection" && <Collection save={save} links={links} />}
+      {tab === "collection" && (
+        <Collection
+          save={save}
+          links={links}
+          onReset={() => {
+            setSave({ ...EMPTY });
+            setGame(null);
+            setLast(null);
+            setToasts([]);
+            setTab("play");
+          }}
+        />
+      )}
       {tab === "detectors" && (
         <Detectors
           save={save}
@@ -789,7 +801,8 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
 }
 
 /* ---------- коллекция ---------- */
-function Collection({ save, links }: { save: Save; links: Record<string, string> }) {
+function Collection({ save, links, onReset }: { save: Save; links: Record<string, string>; onReset: () => void }) {
+  const [confirm, setConfirm] = useState(false);
   const found = ITEMS.filter((x) => save.collection[x.id]).length;
   return (
     <div className="collection">
@@ -837,6 +850,24 @@ function Collection({ save, links }: { save: Save; links: Record<string, string>
           </ul>
         </section>
       ))}
+      {/* сброс прогресса: в два нажатия, чтобы не стереть всё случайно */}
+      <div className="reset">
+        {!confirm ? (
+          <button className="reset-btn" onClick={() => setConfirm(true)}>
+            Сбросить прогресс
+          </button>
+        ) : (
+          <div className="reset-confirm" role="alertdialog" aria-label="Сбросить прогресс">
+            <span>Начать заново? Пропадут коллекция, монетки, купленные детекторы и рекорд.</span>
+            <button className="reset-btn danger" onClick={() => { setConfirm(false); onReset(); }}>
+              Да, сбросить
+            </button>
+            <button className="reset-btn" onClick={() => setConfirm(false)}>
+              Отмена
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
