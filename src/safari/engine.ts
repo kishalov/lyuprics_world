@@ -34,6 +34,10 @@ export const PHYS = {
   landTolerance: 0.65,
   /** «идеальное» приземление, рад (≈ 10°) */
   perfect: 0.18,
+  /** какую долю полной скорости полёта сохраняет удачное приземление (даже на подъём) */
+  landKeep: 0.92,
+  /** как быстро сходит скорость сверх предела, 1/с */
+  overSpeedFade: 1.2,
   /** ускорение за каждое сальто, px/с */
   flipBoost: 80,
   perfectBoost: 40,
@@ -210,7 +214,10 @@ export function step(s: RunState, input: Input) {
     const slope = T.slope(p.x);
     const th = Math.atan(slope);
     p.speed += (PHYS.slopePush * Math.sin(th) - PHYS.drag * p.speed * p.speed) * dt;
-    p.speed = Math.min(maxSpeed, Math.max(PHYS.minSpeed, p.speed));
+    // сверх предела (после трюков) скорость не обрезается разом, а плавно сходит за ~1 с —
+    // иначе ускорение за сальто пропадало бы на первом же шаге после приземления
+    if (p.speed > maxSpeed) p.speed -= (p.speed - maxSpeed) * Math.min(1, PHYS.overSpeedFade * dt);
+    p.speed = Math.max(PHYS.minSpeed, p.speed);
     p.vx = p.speed * Math.cos(th);
     p.vy = p.speed * Math.sin(th);
     p.angle = th;
@@ -373,8 +380,9 @@ function land(s: RunState, gy: number, tolerance: number) {
 
   const flips = Math.floor((Math.abs(p.rot) + 0.9) / (Math.PI * 2));
   const perfect = Math.abs(diff) < PHYS.perfect;
-  // скорость после приземления — проекция на склон
-  let speed = p.vx * Math.cos(th) + p.vy * Math.sin(th);
+  // скорость после приземления: проекция на склон, но не меньше почти всей скорости полёта —
+  // при посадке на подъём или ровное место чистая проекция «съедала» почти половину разгона
+  let speed = Math.max(p.vx * Math.cos(th) + p.vy * Math.sin(th), Math.hypot(p.vx, p.vy) * PHYS.landKeep);
   let points = 0;
   if (flips > 0) {
     s.combo += flips;
@@ -393,7 +401,7 @@ function land(s: RunState, gy: number, tolerance: number) {
   points += Math.round(p.airTime * SCORE.airPerSecond);
   if (!s.zen) s.stats.score += points;
   p.grounded = true;
-  p.speed = Math.min(PHYS.maxSpeed * 1.15, Math.max(PHYS.minSpeed, speed));
+  p.speed = Math.min(PHYS.maxSpeed * 1.3, Math.max(PHYS.minSpeed, speed));
   p.angle = th;
   if (p.airTime > 0.25 || flips) s.events.push({ t: "land", flips, perfect: perfect && p.airTime > 0.35, points, combo: s.combo });
 }
