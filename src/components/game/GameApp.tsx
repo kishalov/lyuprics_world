@@ -7,14 +7,14 @@
    ===================================================================== */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LANES, LIVES, STEPS, newGame, step, stepMs, walk, type GameState } from "@/game/engine";
+import { LANES, LIVES, STEPS, magnetLeft, magnetOn, newGame, step, stepMs, walk, type GameState } from "@/game/engine";
 import { CATEGORIES, DETECTORS, ITEMS, RARITIES, getDetector, type Category, type GameItem } from "@/game/items";
 import { EMPTY, addRun, loadSave, writeSave, type Save } from "@/game/save";
 import ItemGlyph, { ItemShape } from "./ItemGlyph";
 import "./game.css";
 
 type Tab = "play" | "collection" | "detectors";
-type Toast = { id: number; item: GameItem };
+type Toast = { id: number; item?: GameItem; title: string; text: string };
 
 /* ---------- экран: геометрия (480 × 300; художнику — то же × 4) ---------- */
 const W = 480, H = 300;
@@ -34,7 +34,7 @@ const PARALLAX = { far: 6, mid: 12, near: 24 };
 function useBeeper(on: boolean) {
   const ctx = useRef<AudioContext | null>(null);
   return useCallback(
-    (kind: "tick" | "catch" | "rare" | "miss" | "level" | "over") => {
+    (kind: "tick" | "catch" | "rare" | "miss" | "level" | "over" | "magnet") => {
       if (!on) return;
       try {
         ctx.current ||= new AudioContext();
@@ -43,6 +43,7 @@ function useBeeper(on: boolean) {
           tick: [[1400, 0.025]],
           catch: [[880, 0.06], [1320, 0.07]],
           rare: [[880, 0.06], [1175, 0.06], [1568, 0.1]],
+          magnet: [[523, 0.07], [659, 0.07], [784, 0.07], [1047, 0.07], [1319, 0.14]],
           miss: [[220, 0.18], [165, 0.22]],
           level: [[660, 0.07], [880, 0.07], [1100, 0.12]],
           over: [[392, 0.15], [330, 0.15], [262, 0.3]],
@@ -132,6 +133,19 @@ function Foreground({ shift }: { shift: number }) {
   );
 }
 
+/* ---------- магнит: подкова, красная с серебряными концами ---------- */
+function MagnetShape() {
+  return (
+    <g>
+      <circle r="21" fill="#f6d55c" opacity=".35" className="magnet-glow" />
+      <path d="M-13 12 L-13 -2 A13 13 0 0 1 13 -2 L13 12 L5 12 L5 -2 A5 5 0 0 0 -5 -2 L-5 12 Z" fill="#e0604f" stroke="#1c1917" strokeWidth="2.4" strokeLinejoin="round" />
+      <rect x="-13" y="6" width="8" height="8" fill="#e6e2da" stroke="#1c1917" strokeWidth="2.2" />
+      <rect x="5" y="6" width="8" height="8" fill="#e6e2da" stroke="#1c1917" strokeWidth="2.2" />
+      <path d="M-9 -9 q4 -4 9 -4" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" opacity=".7" />
+    </g>
+  );
+}
+
 const Coin = ({ size = 18 }: { size?: number }) => (
   <svg className="coin" width={size} height={size} viewBox="-10 -10 20 20" aria-hidden="true">
     <circle r="8.5" fill="#f6d55c" stroke="#1c1917" strokeWidth="1.8" />
@@ -188,7 +202,10 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
       for (const e of next.events) {
         if (e.t === "catch") {
           beep(e.item.rarity >= 3 ? "rare" : "catch");
-          if (e.first) setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + e.lane, item: e.item }]);
+          if (e.first) setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + e.lane, item: e.item, title: "Новая вещичка!", text: e.item.name }]);
+        } else if (e.t === "bonus") {
+          beep("magnet");
+          setToasts((ts) => [...ts.slice(-1), { id: next.tick * 10 + 9, title: "Магнит!", text: "3 секунды всё летит к вам" }]);
         } else if (e.t === "miss") beep("miss");
         else if (e.t === "level") beep("level");
         else if (e.t === "over") beep("over");
@@ -274,6 +291,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
     const shift = (Math.floor(LANES / 2) - pos) / 2;
     const brokenNow = s?.broken && s.tick - s.broken.tick < 3 ? s.broken : null;
     const happy = !!s && s.tick - s.caughtAt < 1;
+    const magnet = !!s && magnetOn(s);
     return (
       <svg className="lcd" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Экран игры">
         <Backdrop shift={shift} />
@@ -284,9 +302,20 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
         {s?.clouds.map((c) => <Cloud key={c.uid} x={LANE_X[c.lane]} age={s.tick - c.born} />)}
 
         {/* падающие вещички */}
+        {/* магнит: поле вокруг искателя */}
+        {magnet && (
+          <g className="magnet-field" style={{ transform: `translateX(${LANE_X[pos]}px)` }}>
+            <ellipse cx="0" cy="250" rx="70" ry="44" />
+            <ellipse cx="0" cy="250" rx="46" ry="30" />
+          </g>
+        )}
         {s?.falling.map((f) => (
-          <g key={f.uid} transform={`translate(${LANE_X[f.lane]} ${itemY(f.step)}) rotate(${f.step * 35}) scale(.6)`} className={f.item.rarity >= 4 ? "glow" : undefined}>
-            <ItemShape item={f.item} />
+          <g
+            key={f.uid}
+            className={(f.item && f.item.rarity >= 4 ? "glow " : "") + (magnet && f.item ? "pulled" : "") + (f.bonus ? " bonus" : "")}
+            style={{ transform: `translate(${LANE_X[f.lane]}px, ${itemY(f.step)}px) rotate(${f.bonus ? (f.step % 2 ? 12 : -12) : f.step * 35}deg) scale(${f.bonus ? 0.75 : 0.6})` }}
+          >
+            {f.item ? <ItemShape item={f.item} /> : <MagnetShape />}
           </g>
         ))}
 
@@ -323,6 +352,15 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
                 />
               ))}
             </g>
+            {magnet && (
+              <g transform="translate(300 10)">
+                <g transform="translate(8 9) scale(.32)">
+                  <MagnetShape />
+                </g>
+                <rect x="20" y="4" width="70" height="10" rx="5" fill="#fff" stroke="#1c1917" strokeWidth="1.6" />
+                <rect x="20" y="4" width={70 * magnetLeft(s)} height="10" rx="5" fill="#e0604f" className="magnet-bar" />
+              </g>
+            )}
             <text x={W - 16} y="25" textAnchor="end" className="lcd-text" fontSize="15">
               ур. {s.level}
             </text>
@@ -416,11 +454,20 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
                 {screen}
                 <div className="toasts" aria-live="polite">
                   {toasts.map((t) => (
-                    <div key={t.id} className="toast-new">
-                      <ItemGlyph item={t.item} size={34} />
+                    <div key={t.id} className={"toast-new" + (t.item ? "" : " toast-bonus")}>
+                      {t.item ? (
+                        <ItemGlyph item={t.item} size={34} />
+                      ) : (
+                        <svg width="34" height="34" viewBox="-17 -17 34 34" aria-hidden="true">
+                          <circle r="16" fill="#fff" stroke="#e0604f" strokeWidth="2.5" />
+                          <g transform="scale(.55)">
+                            <MagnetShape />
+                          </g>
+                        </svg>
+                      )}
                       <span>
-                        <small>Новая вещичка!</small>
-                        <b>{t.item.name}</b>
+                        <small>{t.title}</small>
+                        <b>{t.text}</b>
                       </span>
                     </div>
                   ))}
