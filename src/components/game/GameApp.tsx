@@ -87,10 +87,12 @@ const FRAMES = {
   idleTop: [1, 2, 3, 4].map((n) => `/game/dusoch/idle-top-${n}.webp`),
   catch: [1, 2].map((n) => `/game/dusoch/catch-${n}.webp`),
   catchTop: [1, 2].map((n) => `/game/dusoch/catch-top-${n}.webp`),
+  fail: [1, 2, 3, 4].map((n) => `/game/dusoch/fail-${n}.webp`), // проигрыш: понурился, над головой каракуля
 };
-const ALL_FRAMES = [...FRAMES.idle, ...FRAMES.idleTop, ...FRAMES.catch, ...FRAMES.catchTop];
+const ALL_FRAMES = [...FRAMES.idle, ...FRAMES.idleTop, ...FRAMES.catch, ...FRAMES.catchTop, ...FRAMES.fail];
 const IDLE_MS = 170; // ~6 кадров в секунду — дыхание
 const CATCH_MS = 100; // 10 кадров в секунду — радость от поимки
+const FAIL_MS = 200; // 5 кадров в секунду — грустит после проигрыша
 
 function useClock(ms: number) {
   const [n, setN] = useState(0);
@@ -101,13 +103,14 @@ function useClock(ms: number) {
   return n;
 }
 
-function Hero({ pos, happy }: { pos: Spot; happy: boolean }) {
+function Hero({ pos, happy, over = false }: { pos: Spot; happy: boolean; over?: boolean }) {
   const left = isLeft(pos);
   const up = isUp(pos);
   const idleN = useClock(IDLE_MS);
   const catchN = useClock(CATCH_MS);
+  const failN = useClock(FAIL_MS);
   const set = happy ? (up ? FRAMES.catchTop : FRAMES.catch) : up ? FRAMES.idleTop : FRAMES.idle;
-  const cur = set[(happy ? catchN : idleN) % set.length];
+  const cur = over ? FRAMES.fail[failN % FRAMES.fail.length] : set[(happy ? catchN : idleN) % set.length];
   // все кадры лежат в документе сразу — так они загружаются заранее и не мигают при смене
   return (
     <g className="hero" transform={left ? "translate(480 0) scale(-1 1)" : undefined}>
@@ -443,7 +446,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
           </g>
         )}
 
-        <Hero pos={pos} happy={happy} />
+        {s?.phase !== "over" && <Hero pos={pos} happy={happy} />}
 
         {/* табло */}
         <rect x="0" y="0" width={W} height="36" fill="#e9efd6" opacity=".7" />
@@ -501,18 +504,20 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
         )}
         {s?.phase === "over" && (
           <g textAnchor="middle">
-            <text x={W / 2} y="98" className="lcd-title">
+            <text x={W / 2} y="80" className="lcd-title">
               Игра окончена
             </text>
-            <text x={W / 2} y="128" className="lcd-text" fontSize="16">
+            <text x={W / 2} y="106" className="lcd-text" fontSize="16">
               {last?.best ? "новый рекорд! " : ""}
               {s.score} очков · +{s.coins} монеток
             </text>
-            <text x={W / 2} y="166" className="lcd-text blink" fontSize="14">
+            <text x={W / 2} y="130" className="lcd-text blink" fontSize="14">
               ещё раз — любая кнопка
             </text>
           </g>
         )}
+        {/* после проигрыша Дусоч стоит поверх затемнения — чтобы было видно, как он грустит */}
+        {s?.phase === "over" && <Hero pos={pos} happy={false} over />}
       </svg>
     );
   })();
