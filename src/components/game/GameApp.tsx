@@ -127,6 +127,7 @@ function Hero({ pos, happy, over = false }: { pos: Spot; happy: boolean; over?: 
 const CLOUD_ART: Partial<Record<Spot, { frames: string[]; ms: number; glow: string }>> = {
   0: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/storm-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // грозовое
   1: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/rain-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // дождевое
+  2: { frames: Array.from({ length: 12 }, (_, i) => `/game/clouds/third-${i + 1}.webp`), ms: 90, glow: "#bfefff" }, // третье, справа сверху
 };
 const CLOUD_W = 90, CLOUD_H = 60; // на экране игры = холст 360×240 один к одному (на экране 1920×1200 — 360×240)
 const GLOW_DEFAULT = "#fff3b0";
