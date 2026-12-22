@@ -45,6 +45,8 @@ const at = (sp: Spot, k: number): [number, number] => {
 const GROUND = 294;
 /** сколько после проигрыша кнопки не запускают новую игру, мс */
 const OVER_LOCK_MS = 1500;
+/** размер падающей вещички: значок ~48 × ITEM_SCALE в координатах экрана игры */
+const ITEM_SCALE = 1.2;
 /** параллакс: насколько слой уходит, когда искатель поворачивается к другой стороне */
 const PARALLAX = { far: 6, mid: 12, near: 24 };
 
@@ -562,7 +564,7 @@ export default function GameApp({ links }: { links: Record<string, string> }) {
             <g
               key={f.uid}
               className={(f.item && f.item.rarity >= 4 ? "glow " : "") + (f.pulled ? "pulled" : "") + (f.bonus ? " bonus" : "")}
-              style={{ transform: `translate(${x}px, ${y}px) rotate(${f.bonus ? (f.step % 2 ? 12 : -12) : (isLeft(f.spot) ? 1 : -1) * f.step * 60}deg) scale(${f.bonus ? 0.75 : 0.6})` }}
+              style={{ transform: `translate(${x}px, ${y}px) rotate(${f.bonus ? (f.step % 2 ? 12 : -12) : (isLeft(f.spot) ? 1 : -1) * f.step * 60}deg) scale(${f.bonus ? 0.75 : ITEM_SCALE})` }}
             >
               {f.item ? <ItemShape item={f.item} /> : <MagnetShape />}
             </g>
