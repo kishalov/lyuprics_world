@@ -26,6 +26,8 @@ export const PHYS = {
   jump: 470,
   /** как быстро тело само выравнивается по склону, если не держать кнопку, 1/с */
   autoLevel: 3,
+  /** сколько секунд держать кнопку, чтобы начать сальто: короткий тап — просто прыжок */
+  holdToSpin: 0.18,
   /** скорость вращения при удержании, рад/с (полный оборот ≈ 0,75 с) */
   spin: 8.4,
   /** насколько криво можно приземлиться, рад (≈ 37°) */
@@ -56,6 +58,8 @@ export interface Rider {
   /** сколько повернулся с момента отрыва от земли, рад */
   rot: number;
   airTime: number;
+  /** сколько секунд подряд зажата кнопка */
+  hold: number;
 }
 
 export interface Coin {
@@ -130,7 +134,7 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     char: getCharacter(opts.charId),
     zen: !!opts.zen,
     buffs,
-    rider: { x, y: terrain.y(x), vx: speed, vy: 0, speed, angle: Math.atan(terrain.slope(x)), angVel: 0, grounded: true, rot: 0, airTime: 0 },
+    rider: { x, y: terrain.y(x), vx: speed, vy: 0, speed, angle: Math.atan(terrain.slope(x)), angVel: 0, grounded: true, rot: 0, airTime: 0, hold: 0 },
     coins: [],
     rocks: [],
     genX: 600,
@@ -192,6 +196,7 @@ export function step(s: RunState, input: Input) {
   const tolerance = PHYS.landTolerance * (char.skillId === "lenient" ? 1.5 : 1);
   const prevX = p.x;
   s.time += dt;
+  p.hold = input.down ? p.hold + dt : 0;
 
   if (p.grounded) {
     const slope = T.slope(p.x);
@@ -233,10 +238,12 @@ export function step(s: RunState, input: Input) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.airTime += dt;
-    if (input.down) p.angVel = -spin;
+    // сальто — только если кнопку держат дольше короткого тапа
+    const spinning = input.down && p.hold >= PHYS.holdToSpin;
+    if (spinning) p.angVel = -spin;
     else p.angVel *= Math.exp(-10 * dt);
     let turn = p.angVel * dt;
-    if (!input.down) {
+    if (!spinning) {
       // отпустил — тело само понемногу выравнивается по склону под собой
       const target = Math.atan(T.slope(p.x));
       turn += wrap(target - p.angle) * Math.min(1, PHYS.autoLevel * dt);
