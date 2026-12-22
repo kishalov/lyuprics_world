@@ -4,7 +4,9 @@
    с сервером (вход, общий рейтинг) — остальной код этого не заметит.
    ===================================================================== */
 
-import { DETECTORS, getDetector, getItem } from "./items";
+import { DETECTOR_RENAMES, DETECTORS, getDetector, getItem } from "./items";
+
+const renamed = (id: string) => DETECTOR_RENAMES[id] || id;
 
 export interface Save {
   v: 1;
@@ -27,7 +29,7 @@ export function loadSave(): Save {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null") as Partial<Save> | null;
     if (!raw || raw.v !== 1) return { ...EMPTY };
-    const owned = [...new Set([DETECTORS[0].id, ...(raw.owned || []).filter((id) => DETECTORS.some((d) => d.id === id))])];
+    const owned = [...new Set([DETECTORS[0].id, ...(raw.owned || []).map(renamed).filter((id) => DETECTORS.some((d) => d.id === id))])];
     const collection: Record<string, number> = {};
     for (const [id, n] of Object.entries(raw.collection || {})) if (getItem(id) && n > 0) collection[id] = Math.floor(n);
     return {
@@ -38,7 +40,7 @@ export function loadSave(): Save {
       collection,
       firstAt: raw.firstAt || {},
       owned,
-      detector: owned.includes(raw.detector || "") ? getDetector(raw.detector!).id : DETECTORS[0].id,
+      detector: owned.includes(renamed(raw.detector || "")) ? getDetector(renamed(raw.detector!)).id : DETECTORS[0].id,
     };
   } catch {
     return { ...EMPTY };
