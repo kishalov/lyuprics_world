@@ -185,4 +185,6 @@ html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behav
   .safari-shop-top h2 { font-size: 17px; }
   .safari-shop .safari-cards { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 }
+/* в паузе: подсказка, почему кнопки неактивны */
+.safari-locked-note { margin: 0 0 4px; text-align: center; color: #b0533f; }
 
