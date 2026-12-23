@@ -14,7 +14,7 @@ import { BOARDS, BUFFS, CHARACTERS, LEVELS, getCharacter, type Board, type BuffI
 import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { SafariAudio } from "./audio";
-import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, drawBoard, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 /** экраны меню: главное (задания и старт) и магазин с тремя вкладками */
 type View = "main" | "shop";
@@ -266,6 +266,7 @@ export default function SafariApp() {
         const p = s.rider;
         const surface = honeyAt(s, p.x) ? "honey" : syrupAt(s, p.x) ? "syrup" : "grass";
         au.rideUpdate(p.speed, p.grounded && !s.knocked && !s.over, surface, ph === "play");
+        au.rain(rainLevel(lk));
       }
       if (epic > 0.01 && ph !== "paused") {
         // кинематографичные полосы сверху и снизу и затемнение по краям
