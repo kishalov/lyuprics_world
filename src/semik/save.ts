@@ -9,7 +9,7 @@ import { LEVELS } from "./config/levels";
 import type { Snapshot } from "./engine";
 
 const KEY = "lyupriki:semik";
-const VERSION = 1;
+const VERSION = 2;
 
 export type ControlMode = "stick" | "swipe";
 
@@ -37,11 +37,14 @@ export const EMPTY_SEMIK: SemikSave = {
   best: {},
   gardens: {},
   friends: {},
-  settings: { sound: true, volume: 0.6, control: "stick" },
+  settings: { sound: true, volume: 0.6, control: "swipe" },
 };
 
-/** из версии N в N+1; пример: 1: (raw) => ({ ...raw, v: 2, новоеПоле: … }) */
-const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {};
+/** из версии N в N+1 */
+const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
+  // управление пальцем по умолчанию — свайпы; в версии 1 джойстик записывался сам, без выбора игрока
+  1: (raw) => ({ ...raw, v: 2, settings: { ...(raw.settings as object), control: "swipe" } }),
+};
 
 export function parseSemik(text: string | null): SemikSave {
   try {
