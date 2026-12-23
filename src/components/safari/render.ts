@@ -676,7 +676,7 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
   // нарисованный герой: кадр анимации стоит ступнями на доске
-  const sprite = heroFrame(c.id, s.time);
+  const sprite = heroFrame(c.id, s.time, !p.grounded && !s.knocked);
   if (sprite) {
     const k = 1 / ART_SCALE;
     ctx.drawImage(sprite.img, -sprite.img.width * k * 0.5, -7 - sprite.feet * k, sprite.img.width * k, sprite.img.height * k);
@@ -735,24 +735,39 @@ function drawShield(ctx: CanvasRenderingContext2D, s: RunState) {
    feet — на какой высоте в картинке подошвы (px сверху): этой линией герой встаёт на верх доски.
    Пока у героя нет кадров, он рисуется фигурками. */
 
-const HERO_ART: Record<string, { feet: number; fps: number; ride: number }> = {
-  pupo: { feet: 257, fps: 8, ride: 4 },
+type HeroAnim = "ride" | "jump";
+/** анимации героя: сколько кадров, скорость и где подошвы (у разных поз — разная высота) */
+const HERO_ART: Record<string, Partial<Record<HeroAnim, { n: number; fps: number; feet: number }>>> = {
+  pupo: {
+    ride: { n: 4, fps: 8, feet: 257 },
+    jump: { n: 4, fps: 8, feet: 236 },
+  },
 };
 const heroImgs: Record<string, HTMLImageElement[]> = {};
 
-function heroFrame(id: string, t: number) {
-  const a = HERO_ART[id];
-  if (!a || typeof window === "undefined") return null;
-  let frames = heroImgs[id];
-  if (!frames) {
-    frames = heroImgs[id] = [];
-    for (let i = 1; i <= a.ride; i++) {
+/** кадр анимации: в воздухе — прыжок (если нарисован), иначе — езда */
+function heroFrame(id: string, t: number, air = false): { img: HTMLImageElement; feet: number } | null {
+  const set = HERO_ART[id];
+  if (!set || typeof window === "undefined") return null;
+  const name: HeroAnim = air && set.jump ? "jump" : "ride";
+  const a = set[name];
+  if (!a) return null;
+  // грузим сразу все анимации героя, чтобы в прыжке не мигало
+  for (const [k, v] of Object.entries(set) as [HeroAnim, { n: number }][]) {
+    const key = `${id}/${k}`;
+    if (heroImgs[key]) continue;
+    heroImgs[key] = [];
+    for (let i = 1; i <= v.n; i++) {
       const img = new Image();
-      img.src = `/game/safari/heroes/${id}/ride-${i}.png`;
-      frames.push(img);
+      img.src = `/game/safari/heroes/${id}/${k}-${i}.png`;
+      heroImgs[key].push(img);
     }
   }
-  if (!frames.every((f) => f.complete && f.naturalWidth)) return null;
+  const frames = heroImgs[`${id}/${name}`];
+  if (!frames.every((f) => f.complete && f.naturalWidth)) {
+    // прыжок ещё грузится — пока показываем езду
+    return name === "ride" ? null : heroFrame(id, t, false);
+  }
   return { img: frames[Math.floor(t * a.fps) % frames.length], feet: a.feet };
 }
 
