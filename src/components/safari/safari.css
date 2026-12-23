@@ -30,7 +30,7 @@
 .safari-getup-bar { width: 200px; height: 14px; overflow: hidden; background: #fff; border: 2px solid var(--ink); border-radius: 999px; }
 .safari-getup-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8fc27a, #c8e6a0); transition: width .08s; }
 @keyframes getupPulse { to { transform: translateX(-50%) scale(1.04); } }
-.safari-pause { position: absolute; top: 10px; right: 12px; padding: 4px 12px 5px; cursor: pointer; font-family: var(--hand); font-size: 16px; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; }
+.safari-pause { padding: 4px 12px 5px; cursor: pointer; font-family: var(--hand); font-size: 16px; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; }
 
 .safari-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; text-align: center;
   background: rgba(251, 246, 236, .72); backdrop-filter: blur(2px); }
@@ -49,13 +49,6 @@
 .safari-modes button { padding: 4px 14px; cursor: pointer; background: none; border: 0; border-radius: 999px; font-family: var(--hand); font-size: 17px; color: var(--ink2); }
 .safari-modes button.on { background: var(--accent2); color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
 
-.safari-panel { padding: 18px 20px; background: var(--card); border: var(--line) solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); }
-.safari-panel h2 { margin: 0 0 6px; font-family: var(--hand); font-weight: 400; font-size: 30px; }
-.safari-missions { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 10px; }
-.safari-missions li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 14px; font-size: 16px; }
-.safari-missions li.done { background: #dcefd2; }
-.safari-missions .mark { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 50%; background: #fff; font-weight: 800; color: #2d8d5f; }
-.safari-missions small { color: var(--ink2); }
 .safari-cards { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .safari-cards li { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 2px solid var(--ink); border-radius: 16px; background: #fffdf8; }
 .safari-cards li.picked { background: #fbf0c4; }
@@ -94,8 +87,102 @@
 .hud-bonus i { display: block; height: 7px; border-radius: 999px; background: #e0505a; transition: width .1s linear; }
 .hud-bonus .feather i { background: #a892d8; }
 /* магазин досок */
-.safari-panel h2.safari-sub { margin-top: 26px; }
 .safari-board-pic { display: block; align-self: center; margin: -4px 0 2px; }
-/* кнопка звука: в меню — в углу, в забеге — левее «Паузы» */
-.safari-sound { position: absolute; top: 10px; right: 12px; z-index: 2; width: 34px; height: 30px; display: grid; place-items: center; padding: 0; cursor: pointer; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; }
-.safari-sound.in-run { right: 104px; }
+/* кнопки в правом верхнем углу: полный экран, звук, пауза */
+.safari-corner { position: absolute; top: 10px; right: 12px; z-index: 3; display: flex; gap: 8px; align-items: center; }
+.safari-icon { width: 34px; height: 30px; display: grid; place-items: center; padding: 0; cursor: pointer; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; }
+.safari-hud.wide-corner .hud-right { margin-right: 160px; }
+
+/* ---------- главное меню: старт слева, задания справа ---------- */
+.safari-menu { position: absolute; inset: 0; display: grid; grid-template-columns: 1.05fr 1fr; align-items: center; gap: 18px; padding: 48px 28px 22px;
+  background: linear-gradient(90deg, rgba(251, 246, 236, .82), rgba(251, 246, 236, .55)); backdrop-filter: blur(1.5px); }
+.safari-menu-main { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.safari-menu-main h2 { margin: 0; font-family: var(--hand); font-weight: 400; font-size: clamp(30px, 5vw, 50px); line-height: 1; }
+.safari-menu-main p { margin: 0; }
+.safari-menu-row { display: flex; align-items: center; gap: 12px; }
+.safari-menu-row .safari-btn { margin: 0; font-size: 18px; padding: 5px 18px 7px; }
+.safari-wallet { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 4px 8px; font-family: var(--hand); font-size: 18px; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; }
+.safari-menu-card { align-self: center; display: flex; flex-direction: column; gap: 8px; max-height: 100%; overflow: auto; padding: 14px 16px; cursor: default;
+  background: rgba(255, 253, 248, .95); border: var(--line) solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); }
+.safari-menu-card > b { font-family: var(--hand); font-weight: 400; font-size: 23px; }
+.safari-menu-card p { margin: 0; }
+.safari-mission-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.safari-mission-list li { display: flex; align-items: center; gap: 9px; font-size: 14.5px; line-height: 1.25; }
+.safari-mission-list li.done { color: #2d8d5f; }
+.safari-mission-list .mark { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 50%; background: #fff; font-size: 12px; font-weight: 800; color: #2d8d5f; }
+.safari-mission-list small { color: var(--ink2); }
+
+/* ---------- магазин внутри игры ---------- */
+.safari-shop { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 0; cursor: default; background: rgba(251, 246, 236, .96); }
+.safari-shop-top { display: flex; align-items: center; gap: 12px; padding-right: 96px; }
+.safari-shop-top .safari-btn { margin: 0; }
+.safari-shop-top h2 { margin: 0; font-family: var(--hand); font-weight: 400; font-size: 30px; line-height: 1; }
+.safari-shop-tabs { align-self: center; }
+.safari-shop-body { flex: 1; overflow: auto; padding: 2px 2px 16px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
+.safari-shop-body > p { margin: 0 0 4px; text-align: center; }
+.safari-shop .safari-cards { margin-top: 6px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.safari-shop .safari-cards li { padding: 10px 12px; }
+
+/* ---------- полный экран (телефоны и планшеты) ----------
+   Игра растягивается на весь экран. Если телефон держат вертикально и браузер не дал
+   повернуть экран сам (iPhone), игра поворачивается на 90° и занимает экран вдоль. */
+html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behavior: none; }
+.safari.is-full { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; margin: 0; max-width: none; background: #1c1917; }
+.safari.is-full .safari-screen { width: min(100vw, 100dvh * 16 / 9); border: 0; border-radius: 0; box-shadow: none; }
+@media (orientation: portrait) {
+  .safari.is-full .safari-screen { position: absolute; left: 50%; top: 50%; width: min(100dvh, 100vw * 16 / 9); transform: translate(-50%, -50%) rotate(90deg); }
+}
+
+/* меню и магазин подстраиваются под ширину самой игры (а не окна) — так и в полном экране, и в узкой колонке */
+.safari-screen { container-type: inline-size; }
+@container (max-width: 700px) {
+  .safari-menu { gap: 10px; padding: 40px 12px 10px; }
+  .safari-menu-main { gap: 6px; }
+  .safari-menu-main h2 { font-size: 26px; }
+  .safari-hint { font-size: 12px; }
+  .safari-more, .safari-who { display: none; }
+  .safari-go { margin-top: 0; padding: 4px 18px 6px; font-size: 19px; }
+  .safari-menu-row .safari-btn { font-size: 15px; padding: 3px 12px 5px; }
+  .safari-wallet { font-size: 15px; }
+  .safari-modes button { font-size: 14px; padding: 2px 10px; }
+  .safari-menu-card { gap: 5px; padding: 8px 10px; border-radius: 14px; box-shadow: 0 3px 0 var(--ink); }
+  .safari-menu-card > b { font-size: 17px; }
+  .safari-menu-card .safari-small { font-size: 11px; }
+  .safari-mission-list { gap: 4px; }
+  .safari-mission-list li { font-size: 11.5px; gap: 6px; }
+  .safari-mission-list .mark { width: 15px; height: 15px; font-size: 9px; }
+  .safari-shop { padding: 8px 10px 0; gap: 5px; }
+  .safari-shop-top { gap: 8px; padding-right: 84px; }
+  .safari-shop-top h2 { font-size: 21px; }
+  .safari-shop-top .safari-btn { font-size: 14px; padding: 3px 10px 4px; }
+  .safari-shop .safari-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; }
+  .safari-shop .safari-cards li { padding: 7px 9px; gap: 3px; border-radius: 12px; }
+  .safari-shop .safari-cards b { font-size: 16px; }
+  .safari-shop .safari-cards li > span:not(.safari-swatch) { font-size: 11.5px; }
+  .safari-shop .safari-btn { font-size: 13px; padding: 3px 10px 4px; }
+  .safari-shop-body > p { font-size: 11px; }
+  .safari-board-pic { transform: scale(.8); margin: -8px 0 -4px; }
+}
+/* совсем маленькая игра (телефон вертикально, без полного экрана): только самое нужное */
+@container (max-width: 480px) {
+  .safari-menu { gap: 6px; padding: 30px 6px 6px 8px; }
+  .safari-menu-main h2 { font-size: 19px; }
+  .safari-hint { display: none; }
+  .safari-go { font-size: 16px; padding: 2px 14px 4px; box-shadow: 0 3px 0 var(--ink); }
+  .safari-modes { padding: 2px; }
+  .safari-modes button { font-size: 12px; padding: 1px 8px; }
+  .safari-menu-row { gap: 6px; }
+  .safari-menu-row .safari-btn { font-size: 13px; padding: 2px 9px 3px; }
+  .safari-wallet { font-size: 13px; padding: 1px 8px 2px 5px; }
+  .safari-menu-card { padding: 6px 8px; gap: 3px; border-width: 2px; }
+  .safari-menu-card > b { font-size: 13px; }
+  .safari-menu-card .safari-small { display: none; }
+  .safari-mission-list li { font-size: 9.5px; gap: 4px; }
+  .safari-mission-list .mark { width: 12px; height: 12px; font-size: 7px; border-width: 1.5px; }
+  .safari-corner { top: 6px; right: 6px; gap: 5px; }
+  .safari-icon { width: 28px; height: 24px; }
+  .safari-shop-top { padding-right: 70px; }
+  .safari-shop-top h2 { font-size: 17px; }
+  .safari-shop .safari-cards { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+}
+

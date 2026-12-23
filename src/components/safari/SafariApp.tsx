@@ -16,7 +16,9 @@ import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, w
 import { SafariAudio } from "./audio";
 import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, drawBoard, moveCamera, newLook, setHandFont, type Look } from "./render";
 
-type Tab = "play" | "missions" | "shop" | "heroes";
+/** экраны меню: главное (задания и старт) и магазин с тремя вкладками */
+type View = "main" | "shop";
+type ShopTab = "buffs" | "heroes" | "boards";
 type Phase = "menu" | "play" | "paused" | "over";
 
 /** после падения столько мс кнопки не запускают новый забег — чтобы успеть посмотреть итоги */
@@ -45,7 +47,13 @@ const fmt = (n: number) => Math.round(n).toLocaleString("ru");
 export default function SafariApp() {
   const [save, setSave] = useState<SafariSave>(EMPTY_SAFARI);
   const [ready, setReady] = useState(false);
-  const [tab, setTab] = useState<Tab>("play");
+  const [view, setView] = useState<View>("main");
+  const [shopTab, setShopTab] = useState<ShopTab>("buffs");
+  const viewRef = useRef<View>("main");
+  /** полноэкранный режим (только телефоны и планшеты) */
+  const root = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const [touch, setTouch] = useState(false);
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
   const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, magnet: 0, feather: 0, knocked: false, getUp: 0, danger: 0 });
@@ -66,7 +74,8 @@ export default function SafariApp() {
   useEffect(() => {
     saveRef.current = save;
     phaseRef.current = phase;
-  }, [save, phase]);
+    viewRef.current = view;
+  }, [save, phase, view]);
 
   /* ---------- звук ---------- */
   useEffect(() => {
@@ -76,9 +85,9 @@ export default function SafariApp() {
   useEffect(() => {
     const a = audio.current;
     if (!a) return;
-    if (phase === "paused" || tab !== "play") a.sleep();
+    if (phase === "paused") a.sleep();
     else a.wake();
-  }, [phase, tab]);
+  }, [phase]);
   useEffect(() => {
     const vis = () => (document.hidden ? audio.current?.sleep() : phaseRef.current !== "paused" && audio.current?.wake());
     document.addEventListener("visibilitychange", vis);
@@ -108,8 +117,8 @@ export default function SafariApp() {
   const char = getCharacter(save.char);
 
   /* фон меню: тот же склон, герой катится сам в дзен-режиме */
-  const demo = useCallback(() => {
-    run.current = newRun({ charId: saveRef.current.char, board: saveRef.current.board, zen: true });
+  const demo = useCallback((charId?: string) => {
+    run.current = newRun({ charId: charId || saveRef.current.char, board: saveRef.current.board, zen: true });
     look.current = newLook(run.current.terrain.seed);
   }, []);
   useEffect(() => {
@@ -147,7 +156,7 @@ export default function SafariApp() {
 
   /* ---------- игровой цикл ---------- */
   useEffect(() => {
-    if (tab !== "play" || !ready) return;
+    if (!ready) return;
     const cv = canvas.current!;
     const ctx = cv.getContext("2d")!;
     let raf = 0;
@@ -294,12 +303,14 @@ export default function SafariApp() {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [tab, ready, finish]);
+  }, [ready, finish]);
 
   /* ---------- управление: одна кнопка ---------- */
   const press = useCallback(() => {
     wakeSound();
     const ph = phaseRef.current;
+    // в магазине нажатия не запускают забег
+    if (ph === "menu" && viewRef.current === "shop") return;
     if (ph === "menu" || ph === "over") return start();
     if (ph === "paused") return setPhase("play");
     // нажатие во время показа заданий сразу возвращает нормальное время
@@ -315,9 +326,9 @@ export default function SafariApp() {
   }, []);
 
   useEffect(() => {
-    if (tab !== "play") return;
     const down = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      if (e.code === "Escape" && phaseRef.current === "menu" && viewRef.current === "shop") return setView("main");
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Enter") {
         e.preventDefault();
         press();
@@ -341,11 +352,59 @@ export default function SafariApp() {
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-  }, [tab, press, release]);
+  }, [press, release]);
 
-  const openTab = (t: Tab) => {
-    if (phase === "play") setPhase("paused");
-    setTab(t);
+  /* ---------- полный экран и разворот: только телефоны и планшеты ---------- */
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse)");
+    const upd = () => setTouch(mq.matches || (navigator.maxTouchPoints > 1 && window.matchMedia("(hover: none)").matches));
+    upd();
+    mq.addEventListener("change", upd);
+    return () => mq.removeEventListener("change", upd);
+  }, []);
+  useEffect(() => {
+    // вышли из полного экрана жестом или кнопкой «назад» — выходим и из режима
+    const fs = () => {
+      const d = document as Document & { webkitFullscreenElement?: Element };
+      if (!(document.fullscreenElement || d.webkitFullscreenElement)) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", fs);
+    document.addEventListener("webkitfullscreenchange", fs);
+    return () => {
+      document.removeEventListener("fullscreenchange", fs);
+      document.removeEventListener("webkitfullscreenchange", fs);
+    };
+  }, []);
+  useEffect(() => {
+    // в полном экране страница под игрой не прокручивается
+    document.documentElement.classList.toggle("safari-locked", full);
+    return () => document.documentElement.classList.remove("safari-locked");
+  }, [full]);
+  const toggleFull = async () => {
+    const el = root.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
+    const orient = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    if (!full) {
+      // режим включаем сразу: где браузер не умеет полный экран (iPhone), игра всё равно растянется
+      setFull(true);
+      try {
+        if (el?.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
+        else await el?.webkitRequestFullscreen?.();
+      } catch {}
+      // разворот в альбомную ориентацию; если браузер не даёт — игра повернётся сама (см. safari.css)
+      try {
+        await orient?.lock?.("landscape");
+      } catch {}
+    } else {
+      setFull(false);
+      try {
+        orient?.unlock?.();
+      } catch {}
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if (d.webkitFullscreenElement) await d.webkitExitFullscreen?.();
+      } catch {}
+    }
   };
 
   /* ---------- магазин и герои ---------- */
@@ -374,7 +433,7 @@ export default function SafariApp() {
     const st = unlockState(c);
     if (st === "own") {
       setSave({ ...save, char: c.id });
-      if (phase !== "play" && phase !== "paused") demo();
+      if (phase !== "play" && phase !== "paused") demo(c.id);
       return;
     }
     if (st === "level") return;
@@ -392,45 +451,40 @@ export default function SafariApp() {
   const missions = currentMissions(save);
   const allDone = save.level > LEVELS.length;
 
-  return (
-    <div className="game safari">
-      <div className="game-top">
-        <nav className="game-tabs" aria-label="Разделы игры">
-          {(
-            [
-              ["play", "Играть"],
-              ["missions", "Задания"],
-              ["shop", "Магазин"],
-              ["heroes", "Герои"],
-            ] as [Tab, string][]
-          ).map(([k, label]) => (
-            <button key={k} className={tab === k ? "on" : undefined} onClick={() => openTab(k)}>
-              {label}
-            </button>
-          ))}
-        </nav>
-        <span className="game-wallet" title="Монетки — собираются на склоне">
-          <Coin size={22} /> {fmt(save.coins)}
-        </span>
-      </div>
+  const inRun = phase === "play" || phase === "paused";
+  const records = (
+    <p className="safari-small">
+      Рекорд: {fmt(save.best)} очков · дальше всех: {fmt(save.bestDistance)} м · забегов: {save.runs}
+    </p>
+  );
 
-      {tab === "play" && (
-        <div
-          className="safari-screen"
-          onPointerDown={(e) => {
-            wakeSound();
-            if ((e.target as HTMLElement).closest("button")) return;
-            e.preventDefault();
-            press();
-          }}
-          onPointerUp={release}
-          onPointerCancel={release}
-          onPointerLeave={release}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          <canvas ref={canvas} className="safari-canvas" aria-label="Склон Земель Ыш" />
+  return (
+    <div ref={root} className={`game safari${full ? " is-full" : ""}`}>
+      <div
+        className="safari-screen"
+        onPointerDown={(e) => {
+          wakeSound();
+          // кнопки и окна меню — сами по себе; тап по склону — прыжок или старт
+          if ((e.target as HTMLElement).closest("button, [data-ui]")) return;
+          e.preventDefault();
+          press();
+        }}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onPointerLeave={release}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <canvas ref={canvas} className="safari-canvas" aria-label="Склон Земель Ыш" />
+
+        {/* кнопки в углу: полный экран (телефоны и планшеты), звук, пауза */}
+        <div className="safari-corner">
+          {touch && (
+            <button className="safari-icon" aria-label={full ? "Выйти из полного экрана" : "Во весь экран"} title={full ? "Свернуть" : "Во весь экран"} onClick={toggleFull}>
+              <FullIcon on={full} />
+            </button>
+          )}
           <button
-            className={`safari-sound${phase === "play" || phase === "paused" ? " in-run" : ""}`}
+            className="safari-icon"
             aria-label={save.sound ? "Выключить звук" : "Включить звук"}
             title={save.sound ? "Звук включён" : "Звук выключен"}
             onClick={() => {
@@ -440,103 +494,85 @@ export default function SafariApp() {
           >
             <SoundIcon on={save.sound} />
           </button>
+          {inRun && (
+            <button className="safari-pause" onClick={() => setPhase(phase === "paused" ? "play" : "paused")}>
+              {phase === "paused" ? "Дальше" : "Пауза"}
+            </button>
+          )}
+        </div>
 
-          {phase === "play" || phase === "paused" ? (
-            <>
-              {!zen && (
-                <div className="safari-hud">
-                  <span className="hud-score">{fmt(hud.score)}</span>
-                  <span className="hud-right">
-                    <span>
-                      <Coin size={18} /> {hud.coins}
-                    </span>
-                    <span>{fmt(hud.dist)} м</span>
+        {inRun ? (
+          <>
+            {!zen && (
+              <div className={`safari-hud${touch ? " wide-corner" : ""}`}>
+                <span className="hud-score">{fmt(hud.score)}</span>
+                <span className="hud-right">
+                  <span>
+                    <Coin size={18} /> {hud.coins}
                   </span>
-                  {hud.combo > 1 && <span className="hud-combo">комбо ×{hud.combo}</span>}
-                  {hud.danger > 0.35 && (
-                    <span className="hud-avalanche" style={{ opacity: Math.min(1, (hud.danger - 0.35) * 2.5) }}>
-                      ← Лавина!
-                    </span>
-                  )}
-                  {(hud.magnet > 0 || hud.feather > 0) && (
-                    <span className="hud-bonus">
-                      {hud.magnet > 0 && (
-                        <span title="Магнит: монетки летят к вам">
-                          <MagnetIcon />
-                          <i style={{ width: `${hud.magnet * 64}px` }} />
-                        </span>
-                      )}
-                      {hud.feather > 0 && (
-                        <span className="feather" title="Пёрышко: прыжки выше, падать мягче">
-                          <FeatherIcon />
-                          <i style={{ width: `${hud.feather * 64}px` }} />
-                        </span>
-                      )}
-                    </span>
-                  )}
-                  {hud.power > 0 && (
-                    <span className="hud-power" title="Неуязвимость: камни разбиваются">
-                      <i style={{ width: `${hud.power * 100}%` }} />
-                    </span>
-                  )}
-                </div>
-              )}
-              {hud.knocked && phase === "play" && (
-                <div className="safari-getup" aria-live="assertive">
-                  <b>Тапайте, чтобы подняться!</b>
-                  <span className="safari-getup-bar">
-                    <i style={{ width: `${(hud.getUp / PHYS.getUpTaps) * 100}%` }} />
+                  <span>{fmt(hud.dist)} м</span>
+                </span>
+                {hud.combo > 1 && <span className="hud-combo">комбо ×{hud.combo}</span>}
+                {hud.danger > 0.35 && (
+                  <span className="hud-avalanche" style={{ opacity: Math.min(1, (hud.danger - 0.35) * 2.5) }}>
+                    ← Лавина!
                   </span>
-                </div>
-              )}
-              {!zen && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
-              {intro && phase === "play" && (
-                <div className="safari-intro" aria-live="polite">
-                  <b>Задания · уровень {save.level}</b>
-                  <ul>
-                    {missions.map((m) => {
-                      const done = save.done.includes(m.id);
-                      const prog = missionProgress(save, m);
-                      return (
-                        <li key={m.id} className={done ? "done" : undefined}>
-                          <span className="mark">{done ? "✓" : ""}</span>
-                          {m.text}
-                          {m.scope === "total" && !done && (
-                            <small>
-                              {" "}
-                              {fmt(prog)} / {fmt(m.n)}
-                            </small>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-              <button className="safari-pause" onClick={() => setPhase(phase === "paused" ? "play" : "paused")}>
-                {phase === "paused" ? "Дальше" : "Пауза"}
-              </button>
-              {phase === "paused" && (
-                <div className="safari-overlay">
-                  <h2>Пауза</h2>
-                  <p>Нажмите, чтобы продолжить</p>
-                </div>
-              )}
-            </>
-          ) : phase === "menu" ? (
-            <div className="safari-overlay">
+                )}
+                {(hud.magnet > 0 || hud.feather > 0) && (
+                  <span className="hud-bonus">
+                    {hud.magnet > 0 && (
+                      <span title="Магнит: монетки летят к вам">
+                        <MagnetIcon />
+                        <i style={{ width: `${hud.magnet * 64}px` }} />
+                      </span>
+                    )}
+                    {hud.feather > 0 && (
+                      <span className="feather" title="Пёрышко: прыжки выше, падать мягче">
+                        <FeatherIcon />
+                        <i style={{ width: `${hud.feather * 64}px` }} />
+                      </span>
+                    )}
+                  </span>
+                )}
+                {hud.power > 0 && (
+                  <span className="hud-power" title="Неуязвимость: камни разбиваются">
+                    <i style={{ width: `${hud.power * 100}%` }} />
+                  </span>
+                )}
+              </div>
+            )}
+            {hud.knocked && phase === "play" && (
+              <div className="safari-getup" aria-live="assertive">
+                <b>Тапайте, чтобы подняться!</b>
+                <span className="safari-getup-bar">
+                  <i style={{ width: `${(hud.getUp / PHYS.getUpTaps) * 100}%` }} />
+                </span>
+              </div>
+            )}
+            {!zen && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
+            {intro && phase === "play" && (
+              <div className="safari-intro" aria-live="polite">
+                <b>Задания · уровень {save.level}</b>
+                <MissionList save={save} missions={missions} />
+              </div>
+            )}
+            {phase === "paused" && (
+              <div className="safari-overlay">
+                <h2>Пауза</h2>
+                <p>Нажмите, чтобы продолжить</p>
+              </div>
+            )}
+          </>
+        ) : phase === "menu" && view === "main" ? (
+          /* ---------- главное меню: старт слева, задания справа ---------- */
+          <div className="safari-menu">
+            <div className="safari-menu-main">
               <h2>Земли Ыш сафари</h2>
               <p className="safari-hint">
                 <b>Тап</b> — прыжок, <b>держите</b> — сальто назад.
-                <span className="safari-more">
-                  <br />
-                  Сзади катится лавина из листьев — не отставайте. Упали — быстро тапайте, чтобы подняться.
-                </span>
+                <span className="safari-more"> Сзади катится лавина из листьев — не отставайте.</span>
               </p>
-              <p className="safari-who">
-                {char.name}: {char.skill}
-              </p>
-              <div className="safari-modes">
+              <div className="safari-modes" data-ui>
                 <button className={!zen ? "on" : undefined} onClick={() => setZen(false)}>
                   Обычный
                 </button>
@@ -544,165 +580,228 @@ export default function SafariApp() {
                   Дзен
                 </button>
               </div>
-              {zen ? (
-                <p className="safari-small">Без очков, монеток и падений — просто катиться.</p>
-              ) : (
-                <BuffLine save={save} />
-              )}
               <button className="safari-go" onClick={start}>
                 Поехали!
               </button>
-            </div>
-          ) : (
-            result && (
-              <div className="safari-overlay">
-                <h2>{result.zen ? "Хорошо покатались" : result.end === "chasm" ? "Упал в пропасть!" : "Лавина накрыла!"}</h2>
-                {!result.zen && (
-                  <>
-                    <p className="safari-big">{fmt(result.score)} очков</p>
-                    <p>
-                      {fmt(result.dist)} м · <Coin size={16} /> +{result.coins}
-                      {result.score >= save.best && result.score > 0 ? " · рекорд!" : ""}
-                    </p>
-                    {result.completed.map((m) => (
-                      <p key={m.id} className="safari-done">
-                        ✓ {m.text}
-                      </p>
-                    ))}
-                    {result.levelUp && (
-                      <p className="safari-level">
-                        Уровень {result.levelUp}! +{result.reward} монеток
-                      </p>
-                    )}
-                  </>
-                )}
-                <button className="safari-go" onClick={start}>
-                  Ещё раз
+              <div className="safari-menu-row">
+                <button className="safari-btn" onClick={() => setView("shop")}>
+                  Магазин
                 </button>
-                <button className="safari-link" onClick={() => setPhase("menu")}>
-                  В меню
-                </button>
+                <span className="safari-wallet">
+                  <Coin size={18} /> {fmt(save.coins)}
+                </span>
               </div>
-            )
-          )}
-        </div>
-      )}
-
-      {tab === "missions" && (
-        <div className="safari-panel">
-          <h2>{allDone ? "Все задания выполнены!" : `Уровень ${save.level}`}</h2>
-          {!allDone && <p className="safari-small">Выполните все три — получите {100 * save.level} монеток и следующий уровень.</p>}
-          <ul className="safari-missions">
-            {missions.map((m) => {
-              const done = save.done.includes(m.id);
-              const prog = missionProgress(save, m);
-              return (
-                <li key={m.id} className={done ? "done" : undefined}>
-                  <span className="mark">{done ? "✓" : ""}</span>
-                  <span>
-                    {m.text}
-                    {m.scope === "total" && !done && (
-                      <small>
-                        {" "}
-                        {fmt(prog)} / {fmt(m.n)}
-                      </small>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="safari-small">
-            Рекорд: {fmt(save.best)} очков · дальше всех: {fmt(save.bestDistance)} м · забегов: {save.runs}
-          </p>
-        </div>
-      )}
-
-      {tab === "shop" && (
-        <div className="safari-panel">
-          <h2>Магазин</h2>
-          <p className="safari-small">Бафы покупаются заранее и берутся в забег. В дзен-режиме не тратятся.</p>
-          <ul className="safari-cards">
-            {BUFFS.map((b) => {
-              const n = save.buffs[b.id] || 0;
-              return (
-                <li key={b.id}>
-                  <b>{b.name}</b>
-                  <span>{b.about}</span>
-                  <span className="safari-small">В запасе: {n}</span>
-                  <div className="safari-row">
-                    <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBuff(b.id)}>
-                      Купить · <Coin size={15} /> {b.price}
-                    </button>
-                    {n > 0 && (
-                      <label className="safari-check">
-                        <input type="checkbox" checked={!!save.equip[b.id]} onChange={() => toggleEquip(b.id)} /> брать в забег
-                      </label>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          <h2 className="safari-sub">Доски</h2>
-          <p className="safari-small">Только для красоты — на езду не влияют. Подходят любому герою.</p>
-          <ul className="safari-cards safari-boards">
-            {BOARDS.map((b) => {
-              const own = save.boards.includes(b.id);
-              const on = save.board === b.id;
-              return (
-                <li key={b.id} className={on ? "picked" : undefined}>
-                  <BoardPreview board={b} own={char.board} />
-                  <b>{b.name}</b>
-                  <span>{b.about}</span>
-                  {own ? (
-                    <button className="safari-btn" disabled={on} onClick={() => buyBoard(b)}>
-                      {on ? "Надета" : "Надеть"}
-                    </button>
-                  ) : (
-                    <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBoard(b)}>
-                      Купить · <Coin size={15} /> {b.price}
-                    </button>
+              <p className="safari-who">
+                {char.name}: {char.skill}
+              </p>
+            </div>
+            <div className="safari-menu-card" data-ui>
+              {zen ? (
+                <>
+                  <b>Дзен</b>
+                  <p className="safari-small">Без очков, монеток, лавины и падений — просто катиться и слушать музыку.</p>
+                </>
+              ) : (
+                <>
+                  <b>{allDone ? "Все задания выполнены!" : `Задания · уровень ${save.level}`}</b>
+                  {!allDone && <MissionList save={save} missions={missions} />}
+                  {!allDone && <p className="safari-small">Все три — +{100 * save.level} монеток и новый уровень.</p>}
+                  <BuffLine save={save} />
+                  {records}
+                </>
+              )}
+            </div>
+          </div>
+        ) : phase === "menu" ? (
+          /* ---------- магазин: бафы, герои, доски ---------- */
+          <div className="safari-shop" data-ui>
+            <div className="safari-shop-top">
+              <button className="safari-btn" onClick={() => setView("main")}>
+                ← Назад
+              </button>
+              <h2>Магазин</h2>
+              <span className="safari-wallet">
+                <Coin size={18} /> {fmt(save.coins)}
+              </span>
+            </div>
+            <nav className="safari-modes safari-shop-tabs" aria-label="Разделы магазина">
+              {(
+                [
+                  ["buffs", "Бафы"],
+                  ["heroes", "Герои"],
+                  ["boards", "Доски"],
+                ] as [ShopTab, string][]
+              ).map(([k, label]) => (
+                <button key={k} className={shopTab === k ? "on" : undefined} onClick={() => setShopTab(k)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <div className="safari-shop-body">
+              {shopTab === "buffs" && (
+                <>
+                  <p className="safari-small">Покупаются заранее и берутся в забег. В дзене не тратятся.</p>
+                  <ul className="safari-cards">
+                    {BUFFS.map((b) => {
+                      const n = save.buffs[b.id] || 0;
+                      return (
+                        <li key={b.id}>
+                          <b>{b.name}</b>
+                          <span>{b.about}</span>
+                          <span className="safari-small">В запасе: {n}</span>
+                          <div className="safari-row">
+                            <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBuff(b.id)}>
+                              Купить · <Coin size={15} /> {b.price}
+                            </button>
+                            {n > 0 && (
+                              <label className="safari-check">
+                                <input type="checkbox" checked={!!save.equip[b.id]} onChange={() => toggleEquip(b.id)} /> брать в забег
+                              </label>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+              {shopTab === "heroes" && (
+                <ul className="safari-cards">
+                  {CHARACTERS.map((c) => {
+                    const st = unlockState(c);
+                    return (
+                      <li key={c.id} className={save.char === c.id ? "picked" : undefined}>
+                        <span className="safari-swatch" style={{ background: c.body, borderColor: c.board }} aria-hidden="true" />
+                        <b>{c.name}</b>
+                        <span>{c.skill}</span>
+                        {st === "own" ? (
+                          <button className="safari-btn" disabled={save.char === c.id} onClick={() => pickChar(c)}>
+                            {save.char === c.id ? "Выбран" : "Выбрать"}
+                          </button>
+                        ) : st === "level" ? (
+                          <span className="safari-small">
+                            Откроется на {c.unlock.level} уровне заданий{c.unlock.price ? `, потом — за ${c.unlock.price} монеток` : ""}
+                          </span>
+                        ) : (
+                          <button className="safari-btn" disabled={save.coins < (c.unlock.price || 0)} onClick={() => pickChar(c)}>
+                            Открыть · <Coin size={15} /> {c.unlock.price}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {shopTab === "boards" && (
+                <>
+                  <p className="safari-small">Только для красоты — на езду не влияют. Подходят любому герою.</p>
+                  <ul className="safari-cards safari-boards">
+                    {BOARDS.map((b) => {
+                      const own = save.boards.includes(b.id);
+                      const on = save.board === b.id;
+                      return (
+                        <li key={b.id} className={on ? "picked" : undefined}>
+                          <BoardPreview board={b} own={char.board} />
+                          <b>{b.name}</b>
+                          <span>{b.about}</span>
+                          {own ? (
+                            <button className="safari-btn" disabled={on} onClick={() => buyBoard(b)}>
+                              {on ? "Надета" : "Надеть"}
+                            </button>
+                          ) : (
+                            <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBoard(b)}>
+                              Купить · <Coin size={15} /> {b.price}
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          result && (
+            <div className="safari-overlay">
+              <h2>{result.zen ? "Хорошо покатались" : result.end === "chasm" ? "Упал в пропасть!" : "Лавина накрыла!"}</h2>
+              {!result.zen && (
+                <>
+                  <p className="safari-big">{fmt(result.score)} очков</p>
+                  <p>
+                    {fmt(result.dist)} м · <Coin size={16} /> +{result.coins}
+                    {result.score >= save.best && result.score > 0 ? " · рекорд!" : ""}
+                  </p>
+                  {result.completed.map((m) => (
+                    <p key={m.id} className="safari-done">
+                      ✓ {m.text}
+                    </p>
+                  ))}
+                  {result.levelUp && (
+                    <p className="safari-level">
+                      Уровень {result.levelUp}! +{result.reward} монеток
+                    </p>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {tab === "heroes" && (
-        <div className="safari-panel">
-          <h2>Герои</h2>
-          <ul className="safari-cards">
-            {CHARACTERS.map((c) => {
-              const st = unlockState(c);
-              return (
-                <li key={c.id} className={save.char === c.id ? "picked" : undefined}>
-                  <span className="safari-swatch" style={{ background: c.body, borderColor: c.board }} aria-hidden="true" />
-                  <b>{c.name}</b>
-                  <span>{c.skill}</span>
-                  {st === "own" ? (
-                    <button className="safari-btn" disabled={save.char === c.id} onClick={() => pickChar(c)}>
-                      {save.char === c.id ? "Выбран" : "Выбрать"}
-                    </button>
-                  ) : st === "level" ? (
-                    <span className="safari-small">
-                      Откроется на {c.unlock.level} уровне заданий{c.unlock.price ? `, потом — за ${c.unlock.price} монеток` : ""}
-                    </span>
-                  ) : (
-                    <button className="safari-btn" disabled={save.coins < (c.unlock.price || 0)} onClick={() => pickChar(c)}>
-                      Открыть · <Coin size={15} /> {c.unlock.price}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+                </>
+              )}
+              <button className="safari-go" onClick={start}>
+                Ещё раз
+              </button>
+              <button
+                className="safari-link"
+                onClick={() => {
+                  setView("main");
+                  setPhase("menu");
+                }}
+              >
+                В меню
+              </button>
+            </div>
+          )
+        )}
+      </div>
     </div>
+  );
+}
+
+/** задания уровня с галочками и прогрессом */
+function MissionList({ save, missions }: { save: SafariSave; missions: ReturnType<typeof currentMissions> }) {
+  return (
+    <ul className="safari-mission-list">
+      {missions.map((m) => {
+        const done = save.done.includes(m.id);
+        const prog = missionProgress(save, m);
+        return (
+          <li key={m.id} className={done ? "done" : undefined}>
+            <span className="mark">{done ? "✓" : ""}</span>
+            <span>
+              {m.text}
+              {m.scope === "total" && !done && (
+                <small>
+                  {" "}
+                  {fmt(prog)} / {fmt(m.n)}
+                </small>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function FullIcon({ on }: { on: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path
+        d={on ? "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" : "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"}
+        fill="none"
+        stroke="#1c1917"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
