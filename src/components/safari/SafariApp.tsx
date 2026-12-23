@@ -424,6 +424,7 @@ export default function SafariApp() {
 
   /* ---------- магазин и герои ---------- */
   const buyBuff = (id: BuffId) => {
+    if (phase === "paused") return; // во время забега — нельзя
     const b = BUFFS.find((x) => x.id === id)!;
     if (save.coins < b.price) return;
     setSave({ ...save, coins: save.coins - b.price, buffs: { ...save.buffs, [id]: (save.buffs[id] || 0) + 1 }, equip: { ...save.equip, [id]: true } });
@@ -439,17 +440,18 @@ export default function SafariApp() {
     // и на паузе — доска только для вида, её можно сменить прямо посреди забега
     if (run.current && phase !== "play") run.current.board = b.id;
   };
-  const toggleEquip = (id: BuffId) => setSave({ ...save, equip: { ...save.equip, [id]: !save.equip[id] } });
+  const toggleEquip = (id: BuffId) => phase !== "paused" && setSave({ ...save, equip: { ...save.equip, [id]: !save.equip[id] } });
   const unlockState = (c: Character) => {
     if (save.chars.includes(c.id)) return "own";
     if (c.unlock.level && save.level < c.unlock.level) return "level";
     return "buy";
   };
   const pickChar = (c: Character) => {
+    if (phase === "paused") return; // героя меняют только между забегами
     const st = unlockState(c);
     if (st === "own") {
       setSave({ ...save, char: c.id });
-      if (phase !== "play" && phase !== "paused") demo(c.id);
+      if (phase !== "play") demo(c.id);
       return;
     }
     if (st === "level") return;
@@ -669,7 +671,9 @@ export default function SafariApp() {
             <div className="safari-shop-body">
               {shopTab === "buffs" && (
                 <>
-                  <p className="safari-small">Покупаются заранее и берутся в забег. В дзене не тратятся.</p>
+                  <p className={paused ? "safari-small safari-locked-note" : "safari-small"}>
+                    {paused ? "Во время забега бафы не купить и не взять — загляните после него." : "Покупаются заранее и берутся в забег. В дзене не тратятся."}
+                  </p>
                   <ul className="safari-cards">
                     {BUFFS.map((b) => {
                       const n = save.buffs[b.id] || 0;
@@ -679,12 +683,12 @@ export default function SafariApp() {
                           <span>{b.about}</span>
                           <span className="safari-small">В запасе: {n}</span>
                           <div className="safari-row">
-                            <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBuff(b.id)}>
+                            <button className="safari-btn" disabled={paused || save.coins < b.price} onClick={() => buyBuff(b.id)}>
                               Купить · <Coin size={15} /> {b.price}
                             </button>
                             {n > 0 && (
                               <label className="safari-check">
-                                <input type="checkbox" checked={!!save.equip[b.id]} onChange={() => toggleEquip(b.id)} /> брать в забег
+                                <input type="checkbox" disabled={paused} checked={!!save.equip[b.id]} onChange={() => toggleEquip(b.id)} /> брать в забег
                               </label>
                             )}
                           </div>
@@ -694,6 +698,7 @@ export default function SafariApp() {
                   </ul>
                 </>
               )}
+              {shopTab === "heroes" && paused && <p className="safari-small safari-locked-note">Героя можно сменить или открыть после забега.</p>}
               {shopTab === "heroes" && (
                 <ul className="safari-cards">
                   {CHARACTERS.map((c) => {
@@ -704,7 +709,7 @@ export default function SafariApp() {
                         <b>{c.name}</b>
                         <span>{c.skill}</span>
                         {st === "own" ? (
-                          <button className="safari-btn" disabled={save.char === c.id} onClick={() => pickChar(c)}>
+                          <button className="safari-btn" disabled={paused || save.char === c.id} onClick={() => pickChar(c)}>
                             {save.char === c.id ? "Выбран" : "Выбрать"}
                           </button>
                         ) : st === "level" ? (
@@ -712,7 +717,7 @@ export default function SafariApp() {
                             Откроется на {c.unlock.level} уровне заданий{c.unlock.price ? `, потом — за ${c.unlock.price} монеток` : ""}
                           </span>
                         ) : (
-                          <button className="safari-btn" disabled={save.coins < (c.unlock.price || 0)} onClick={() => pickChar(c)}>
+                          <button className="safari-btn" disabled={paused || save.coins < (c.unlock.price || 0)} onClick={() => pickChar(c)}>
                             Открыть · <Coin size={15} /> {c.unlock.price}
                           </button>
                         )}
