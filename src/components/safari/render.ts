@@ -416,6 +416,21 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     ctx.stroke();
   }
 
+  // бонусы: магнитик и пёрышко покачиваются в мягком свечении
+  for (const b of s.pickups) {
+    if (b.taken || b.x < x0 || b.x > x1) continue;
+    const by = b.y + Math.sin(s.time * 3 + b.x) * 4;
+    const glow = ctx.createRadialGradient(b.x, by, 4, b.x, by, 30);
+    glow.addColorStop(0, b.kind === "magnet" ? "rgba(255, 170, 170, .75)" : "rgba(220, 205, 255, .8)");
+    glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(b.x, by, 30, 0, Math.PI * 2);
+    ctx.fill();
+    if (b.kind === "magnet") drawMagnet(ctx, b.x, by, 1, Math.sin(s.time * 2.5 + b.x) * 0.25);
+    else drawFeather(ctx, b.x, by, 1, Math.sin(s.time * 2 + b.x) * 0.35);
+  }
+
   // травинки и пыльца из-под доски
   if (p.grounded && s.rider.speed > 0 && Math.random() < 0.7)
     look.dust.push({ x: p.x - 10, y: p.y - 2, vx: -40 - Math.random() * 60, vy: -40 - Math.random() * 60, t: 0 });
@@ -463,6 +478,26 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   // на мёде герой покачивается вместе с волнами
   const bob = onHoney ? honeyWave(look, s, onHoney, p.x) : 0;
   ctx.translate(0, bob);
+  // магнит: от героя расходятся красноватые круги
+  if (s.magnet > 0) {
+    ctx.save();
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 2; i++) {
+      const k = (s.time * 1.3 + i * 0.5) % 1;
+      ctx.globalAlpha = (1 - k) * 0.6 * Math.min(1, s.magnet);
+      ctx.strokeStyle = "#e0505a";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y - 22, 20 + k * 60, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // пёрышко: кружит над героем, в конце мигает
+  if (s.feather > 0 && (s.feather > 1.5 || Math.floor(s.time * 8) % 2 === 0)) {
+    const a = s.time * 2.4;
+    drawFeather(ctx, p.x + Math.cos(a) * 26, p.y - 64 + Math.sin(a * 2) * 5, 0.95, Math.sin(a) * 0.5);
+  }
+
   // разгон от сиропа: розовые полосы скорости за героем
   if (s.boost > 0) {
     ctx.save();
@@ -759,6 +794,89 @@ function drawSyrup(ctx: CanvasRenderingContext2D, s: RunState, sx: number, len: 
   ctx.fillStyle = SYRUP;
   ctx.fill();
   ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** магнитик-подкова: красная, с серебряными кончиками */
+export function drawMagnet(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, rot: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(k, k);
+  ctx.lineJoin = "round";
+  const u = () => {
+    ctx.beginPath();
+    ctx.moveTo(-13, -14);
+    ctx.lineTo(-13, 2);
+    ctx.arc(0, 2, 13, Math.PI, 0, true);
+    ctx.lineTo(13, -14);
+  };
+  u();
+  ctx.lineCap = "butt";
+  ctx.lineWidth = 15;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  u();
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = "#e0505a";
+  ctx.stroke();
+  // кончики
+  for (const sx of [-13, 13]) {
+    ctx.fillStyle = "#e6e9ee";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.rect(sx - 6.5, -20, 13, 8);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // блик
+  ctx.beginPath();
+  ctx.arc(0, 2, 13, Math.PI * 0.85, Math.PI * 0.6, true);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "rgba(255, 255, 255, .7)";
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** пёрышко: белое с сиреневым стержнем */
+export function drawFeather(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, rot: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot - 0.6);
+  ctx.scale(k, k);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, -22);
+  ctx.bezierCurveTo(12, -14, 12, 6, 2, 16);
+  ctx.lineTo(-2, 16);
+  ctx.bezierCurveTo(-12, 6, -12, -14, 0, -22);
+  ctx.closePath();
+  ctx.fillStyle = "#fbf8ff";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  // бородки
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#b9a7d6";
+  for (let i = 0; i < 4; i++) {
+    const yy = -12 + i * 7;
+    ctx.beginPath();
+    ctx.moveTo(0, yy + 3);
+    ctx.lineTo(-7, yy - 1);
+    ctx.moveTo(0, yy + 3);
+    ctx.lineTo(7, yy - 1);
+    ctx.stroke();
+  }
+  // стержень
+  ctx.beginPath();
+  ctx.moveTo(0, -18);
+  ctx.quadraticCurveTo(1, 4, 0, 24);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#8f7bbd";
   ctx.stroke();
   ctx.restore();
 }

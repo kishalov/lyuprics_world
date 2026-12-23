@@ -88,3 +88,8 @@
   .safari-intro li { font-size: 11.5px; gap: 6px; }
   .safari-intro .mark { width: 15px; height: 15px; font-size: 9px; }
 }
+/* бонусы в забеге: магнит и пёрышко с полосками оставшегося времени */
+.hud-bonus { position: absolute; right: 0; top: 40px; display: grid; gap: 6px; justify-items: end; }
+.hud-bonus > span { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 5px; background: rgba(255, 253, 248, .9); border: 2px solid var(--ink); border-radius: 999px; }
+.hud-bonus i { display: block; height: 7px; border-radius: 999px; background: #e0505a; transition: width .1s linear; }
+.hud-bonus .feather i { background: #a892d8; }

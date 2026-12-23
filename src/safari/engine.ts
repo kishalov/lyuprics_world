@@ -154,6 +154,29 @@ export interface Syrup {
   len: number;
 }
 
+/** Бонус, висящий над склоном: подобрал — действует некоторое время */
+export type PickupKind = "magnet" | "feather";
+export interface Pickup {
+  x: number;
+  y: number;
+  kind: PickupKind;
+  taken: boolean;
+}
+
+/** бонусы в забеге: магнитик и пёрышко */
+export const PICKUP = {
+  /** магнит: сколько секунд, с какого расстояния тянет монетки, px, и как быстро, px/с */
+  magnetTime: 10,
+  magnetReach: 650,
+  magnetPull: 1300,
+  /** пёрышко: сколько секунд, во сколько раз слабее тяжесть в воздухе и сильнее прыжок */
+  featherTime: 9,
+  featherGravity: 0.5,
+  featherJump: 1.2,
+  /** радиус подбора, px */
+  reach: 40,
+};
+
 export interface RunStats {
   distance: number;
   flips: number;
@@ -172,6 +195,7 @@ export type SafariEvent =
   | { t: "ramp" }
   | { t: "sticky" }
   | { t: "syrup" }
+  | { t: "pickup"; kind: PickupKind }
   | { t: "honey"; points: number; combo: number; flips: number }
   | { t: "steep" }
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
@@ -198,6 +222,10 @@ export interface RunState {
   ramps: Ramp[];
   honey: Honey[];
   syrups: Syrup[];
+  pickups: Pickup[];
+  /** сколько секунд ещё действуют магнит и пёрышко */
+  magnet: number;
+  feather: number;
   /** начало сиропа, на который уже въехали */
   syrupSeen: number;
   /** сколько ещё секунд держится разгон после сиропа */
@@ -251,6 +279,9 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     ramps: [],
     honey: [],
     syrups: [],
+    pickups: [],
+    magnet: 0,
+    feather: 0,
     syrupSeen: -1,
     boost: 0,
     honeySeen: -1,
@@ -321,7 +352,12 @@ function generate(s: RunState, until: number) {
           s.coins.push({ x: cx, y: T.y(cx) - 30, taken: false });
         }
       s.genX += len + 500 + r() * 500;
-    } else if (x > 1500 && roll < 0.56) {
+    } else if (x > 1500 && roll < 0.265) {
+      // бонус висит невысоко над склоном: подбирается на ходу или в прыжке
+      const kind: PickupKind = s.zen || r() < 0.5 ? "feather" : "magnet";
+      s.pickups.push({ x, y: T.y(x) - 42, kind, taken: false });
+      s.genX += 500 + r() * 400;
+    } else if (x > 1500 && roll < 0.58) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
       s.rocks.push({ x, h, done: false });
@@ -438,6 +474,9 @@ export function step(s: RunState, input: Input) {
   p.hold = input.down ? p.hold + dt : 0;
   if (s.power > 0) s.power = Math.max(0, s.power - dt);
   if (s.boost > 0) s.boost = Math.max(0, s.boost - dt);
+  if (s.magnet > 0) s.magnet = Math.max(0, s.magnet - dt);
+  if (s.feather > 0) s.feather = Math.max(0, s.feather - dt);
+  const gravity = PHYS.gravity * (s.feather > 0 ? PICKUP.featherGravity : 1);
 
   // лавина идёт всегда (кроме дзена)
   if (!s.zen) {
@@ -512,14 +551,14 @@ export function step(s: RunState, input: Input) {
       // прыжок — толчок по нормали к склону
       p.grounded = false;
       p.vx += Math.sin(th) * PHYS.jump * 0.35;
-      p.vy -= PHYS.jump;
+      p.vy -= PHYS.jump * (s.feather > 0 ? PICKUP.featherJump : 1);
       p.rot = 0;
       p.airTime = 0;
       s.events.push({ t: "jump" });
     } else {
       const nx = p.x + p.vx * dt;
       const ramp = rampAt(s, p.x);
-      const ballistic = p.y + p.vy * dt + 0.5 * PHYS.gravity * dt * dt;
+      const ballistic = p.y + p.vy * dt + 0.5 * gravity * dt * dt;
       if (ramp && nx > ramp.x + ramp.len) {
         // край трамплина: вылетаем по его направлению с дополнительным толчком вверх
         p.grounded = false;
@@ -542,7 +581,7 @@ export function step(s: RunState, input: Input) {
   }
 
   if (!p.grounded) {
-    p.vy += PHYS.gravity * dt;
+    p.vy += gravity * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.airTime += dt;
@@ -624,9 +663,19 @@ export function step(s: RunState, input: Input) {
     }
   }
 
-  // монетки
-  const reach = s.buffs.magnet ? 170 : char.skillId === "glow" ? 90 : 0;
+  // бонусы
   const cy = p.y - 18;
+  for (const b of s.pickups) {
+    if (b.taken || Math.hypot(p.x - b.x, cy - b.y) > PICKUP.reach) continue;
+    b.taken = true;
+    if (b.kind === "magnet") s.magnet = PICKUP.magnetTime;
+    else s.feather = PICKUP.featherTime;
+    s.events.push({ t: "pickup", kind: b.kind });
+  }
+
+  // монетки
+  const reach = s.magnet > 0 ? PICKUP.magnetReach : s.buffs.magnet ? 170 : char.skillId === "glow" ? 90 : 0;
+  const pull = s.magnet > 0 ? PICKUP.magnetPull : 700;
   for (const c of s.coins) {
     if (c.taken) continue;
     const dx = p.x - c.x,
@@ -638,7 +687,7 @@ export function step(s: RunState, input: Input) {
       s.events.push({ t: "coin" });
     } else if (d < reach) {
       // притягиваются к герою
-      const k = Math.min(1, (700 * dt) / d);
+      const k = Math.min(1, (pull * dt) / d);
       c.x += dx * k;
       c.y += dy * k;
     }
@@ -658,12 +707,13 @@ export function step(s: RunState, input: Input) {
 
   // впереди — новые монетки и камни, позади — уборка
   generate(s, p.x + 2600);
-  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30 || s.syrups.length > 30) {
+  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30 || s.syrups.length > 30 || s.pickups.length > 30) {
     s.coins = s.coins.filter((c) => c.x > p.x - 800);
     s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
     s.ramps = s.ramps.filter((r) => r.x + r.len > p.x - 800);
     s.honey = s.honey.filter((h) => h.x + h.len > p.x - 800);
     s.syrups = s.syrups.filter((y) => y.x + y.len > p.x - 800);
+    s.pickups = s.pickups.filter((b) => !b.taken && b.x > p.x - 800);
   }
 }
 

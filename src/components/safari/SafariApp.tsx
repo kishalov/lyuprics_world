@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "../game/game.css";
 import "./safari.css";
 import { BUFFS, CHARACTERS, LEVELS, getCharacter, type BuffId, type Character } from "@/safari/content";
-import { AVALANCHE, DT, PHYS, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
+import { AVALANCHE, DT, PHYS, PICKUP, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
 
@@ -43,7 +43,7 @@ export default function SafariApp() {
   const [tab, setTab] = useState<Tab>("play");
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
-  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, knocked: false, getUp: 0, danger: 0 });
+  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, magnet: 0, feather: 0, knocked: false, getUp: 0, danger: 0 });
   const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean }) | null>(null);
 
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -169,6 +169,8 @@ export default function SafariApp() {
               addPopup(lk, s, "Липко!", "#c98612", !lk.honeyHinted ? "мёд тормозит — прыгайте на него сверху" : undefined);
               lk.honeyHinted = true;
             }
+            else if (e.t === "pickup")
+              addPopup(lk, s, e.kind === "magnet" ? "Магнит!" : "Пёрышко!", e.kind === "magnet" ? "#d0434d" : "#8f7bbd", e.kind === "magnet" ? "монетки летят к вам" : "прыжки выше, падать мягче");
             else if (e.t === "syrup") addPopup(lk, s, "Сироп!", "#d6458a", "разгон!");
             else if (e.t === "honey") {
               addSplash(lk, s, s.rider.x, 22 + Math.min(3, e.flips) * 4);
@@ -217,6 +219,8 @@ export default function SafariApp() {
           combo: s.combo,
           kmh: kmh(s),
           power: s.power > 0 ? s.power / s.powerFull : 0,
+          magnet: s.magnet / PICKUP.magnetTime,
+          feather: s.feather / PICKUP.featherTime,
           knocked: s.knocked,
           getUp: s.getUp,
           danger: s.zen ? 0 : Math.max(0, Math.min(1, 1 - (gap - 80) / (AVALANCHE.maxGap * 0.7))),
@@ -365,6 +369,22 @@ export default function SafariApp() {
                   {hud.danger > 0.35 && (
                     <span className="hud-avalanche" style={{ opacity: Math.min(1, (hud.danger - 0.35) * 2.5) }}>
                       ← Лавина!
+                    </span>
+                  )}
+                  {(hud.magnet > 0 || hud.feather > 0) && (
+                    <span className="hud-bonus">
+                      {hud.magnet > 0 && (
+                        <span title="Магнит: монетки летят к вам">
+                          <MagnetIcon />
+                          <i style={{ width: `${hud.magnet * 64}px` }} />
+                        </span>
+                      )}
+                      {hud.feather > 0 && (
+                        <span className="feather" title="Пёрышко: прыжки выше, падать мягче">
+                          <FeatherIcon />
+                          <i style={{ width: `${hud.feather * 64}px` }} />
+                        </span>
+                      )}
                     </span>
                   )}
                   {hud.power > 0 && (
@@ -579,4 +599,25 @@ function BuffLine({ save }: { save: SafariSave }) {
   const on = BUFFS.filter((b) => save.equip[b.id] && (save.buffs[b.id] || 0) > 0);
   if (!on.length) return <p className="safari-small">Бафы можно купить в магазине.</p>;
   return <p className="safari-small">С собой: {on.map((b) => b.name).join(", ")}</p>;
+}
+
+function MagnetIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d="M6 4v8a6 6 0 0 0 12 0V4" fill="none" stroke="#1c1917" strokeWidth="7" />
+      <path d="M6 4v8a6 6 0 0 0 12 0V4" fill="none" stroke="#e0505a" strokeWidth="4" />
+      <path d="M3.5 3h5v4h-5zM15.5 3h5v4h-5z" fill="#e6e9ee" stroke="#1c1917" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function FeatherIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <g transform="rotate(-35 12 12)">
+        <path d="M12 2c6 4 6 13 1 18h-2C6 15 6 6 12 2z" fill="#fbf8ff" stroke="#1c1917" strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M12 4q.6 9 0 18" stroke="#8f7bbd" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
 }
