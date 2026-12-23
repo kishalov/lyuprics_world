@@ -66,15 +66,16 @@ export const PHYS = {
     и эта доля со временем растёт: пока едешь бодро, она отстаёт; упал, застрял
     на подъёме — нагоняет. Дальше maxGap не отпускает, чтобы всегда оставаться угрозой. */
 export const AVALANCHE = {
-  /** с какого отставания начинает, px */
-  startGap: 1300,
+  /** с какого отставания начинает, px: в начале забега лавина видна у левого края экрана
+      (герой стоит на трети ширины, ~290 единиц от края) */
+  startGap: 190,
   /** за сколько секунд «средняя скорость героя» догоняет текущую */
   avgTime: 3,
   /** доля средней скорости героя: в начале и прибавка за секунду забега, до предела */
   follow: 0.86,
   followGrowth: 0.0006,
   followMax: 0.98,
-  /** даже если герой стоит, лавина идёт не медленнее, px/с */
+  /** пока герой лежит после падения, лавина идёт не медленнее, px/с */
   minSpeed: 380,
   /** дальше этого отставания не отпускает, px */
   maxGap: 1400,
@@ -322,7 +323,9 @@ export function step(s: RunState, input: Input) {
     const v = s.knocked ? 0 : Math.max(0, p.vx);
     av.avg += (v - av.avg) * Math.min(1, dt / AVALANCHE.avgTime);
     const follow = Math.min(AVALANCHE.followMax, AVALANCHE.follow + AVALANCHE.followGrowth * s.time);
-    av.speed = Math.max(AVALANCHE.minSpeed, av.avg * follow);
+    // нижний предел скорости — только пока герой лежит: иначе на старте, когда он ещё
+    // не разогнался, лавина догоняла бы его сразу
+    av.speed = s.knocked ? Math.max(AVALANCHE.minSpeed, av.avg * follow) : av.avg * follow;
     av.x = Math.max(av.x + av.speed * dt, p.x - AVALANCHE.maxGap);
     if (av.x >= p.x) {
       s.over = true;
