@@ -34,6 +34,7 @@ export class SafariAudio {
   private sfx: GainNode | null = null;
   private wet: GainNode | null = null;
   private ride: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+  private rainGain: GainNode | null = null;
   private on = true;
   private timer = 0;
   private nextBar = 0;
@@ -78,6 +79,7 @@ export class SafariAudio {
       this.sfx.connect(this.master);
       this.sfx.connect(this.wet);
       this.startRide();
+      this.startRain();
     }
     void this.ac.resume();
     this.apply();
@@ -247,6 +249,30 @@ export class SafariAudio {
     src.connect(filter).connect(gain).connect(this.master!);
     src.start();
     this.ride = { gain, filter };
+  }
+
+  /** шум дождя: мягкий «шшш» — тихо и глухо, чтобы не мешал музыке */
+  private startRain() {
+    const ac = this.ac!;
+    const src = ac.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    src.loop = true;
+    const lo = ac.createBiquadFilter();
+    lo.type = "lowpass";
+    lo.frequency.value = 2400;
+    const hi = ac.createBiquadFilter();
+    hi.type = "highpass";
+    hi.frequency.value = 350;
+    this.rainGain = ac.createGain();
+    this.rainGain.gain.value = 0;
+    src.connect(lo).connect(hi).connect(this.rainGain).connect(this.master!);
+    src.start();
+  }
+
+  /** каждый кадр: сколько сейчас дождя (0…1) */
+  rain(level: number) {
+    if (!this.ac || !this.rainGain) return;
+    this.rainGain.gain.setTargetAtTime(0.07 * level, this.ac.currentTime, 0.3);
   }
 
   /** каждый кадр: как сейчас шуршит доска */

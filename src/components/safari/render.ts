@@ -58,6 +58,8 @@ export interface Look {
   wakeT: number;
   /** изгиб растений на ветру (пружинка у каждого): номер клетки → наклон и скорость */
   deco: Map<number, { b: number; v: number }>;
+  /** время суток и погода */
+  env: EnvState;
 }
 
 interface Ridge {
@@ -91,6 +93,7 @@ export function newLook(seed: number): Look {
     drops: [],
     wakeT: 0,
     deco: new Map(),
+    env: newEnv(r),
     ridges: [ridge(0.06, "#b9a7d6", 250, 90, true), ridge(0.16, "#9d8ac4", 320, 60), ridge(0.3, "#8fb07a", 395, 38)],
   };
 }
@@ -159,22 +162,47 @@ export function addPopup(look: Look, s: RunState, text: string, color: string, s
   look.popups.push({ text, sub, x: s.rider.x, y: s.rider.y - 70, t: 0, color });
 }
 
+/** кадр целиком: небо (время суток), горы и мир — отдельным слоем, который подкрашивается
+    под время суток и погоду, поверх — лучи солнца, дождь и всплывающие надписи */
 export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: number) {
+  const env = updateEnv(look, s, dt);
+  drawSky(ctx, look, env, s.time);
+
+  // горы и мир рисуем в отдельный слой: так их можно подкрасить (вечер, ночь, дождь), не трогая неба
+  const L = layerFor(ctx);
+  L.setTransform(1, 0, 0, 1, 0, 0);
+  L.clearRect(0, 0, L.canvas.width, L.canvas.height);
+  L.setTransform(ctx.getTransform());
+  drawScene(L, s, look, dt);
+  if (env.tintA > 0.003) {
+    L.save();
+    L.setTransform(1, 0, 0, 1, 0, 0);
+    L.globalCompositeOperation = "source-atop"; // только там, где что-то нарисовано
+    L.globalAlpha = env.tintA;
+    L.fillStyle = env.tint;
+    L.fillRect(0, 0, L.canvas.width, L.canvas.height);
+    L.restore();
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(L.canvas, 0, 0);
+  ctx.restore();
+
+  drawRays(ctx, env, s.time);
+  drawRain(ctx, s, look, env, dt);
+
+  // всплывающие надписи — поверх всего и не темнеют ночью
+  ctx.save();
+  ctx.scale(look.cam.zoom, look.cam.zoom);
+  ctx.translate(-look.cam.x, -look.cam.y);
+  drawPopups(ctx, look, dt);
+  ctx.restore();
+}
+
+function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: number) {
   const { cam } = look;
   const z = cam.zoom;
   const p = s.rider;
-
-  /* небо */
-  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  sky.addColorStop(0, "#c9b8ea");
-  sky.addColorStop(0.55, "#f3cfd6");
-  sky.addColorStop(1, "#fbe6c8");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.fillStyle = "#fff4d6";
-  ctx.beginPath();
-  ctx.arc(VIEW_W * 0.78, 120, 46, 0, Math.PI * 2);
-  ctx.fill();
 
   /* дальние ряды гор: рисуются в экранных координатах со своим сдвигом */
   for (const r of look.ridges) {
@@ -573,7 +601,10 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
 
-  // всплывающие надписи
+  ctx.restore();
+}
+
+function drawPopups(ctx: CanvasRenderingContext2D, look: Look, dt: number) {
   for (const pp of look.popups) {
     pp.t += dt;
     const a = Math.max(0, 1 - pp.t / 1.4);
@@ -595,8 +626,6 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   }
   ctx.globalAlpha = 1;
   look.popups = look.popups.filter((pp) => pp.t < 1.4);
-
-  ctx.restore();
 }
 
 /** Лавина из листьев: стена из кружащихся листьев, передний край — s.avalanche.x */
@@ -1522,3 +1551,325 @@ function drawDeco(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: nu
     ctx.restore();
   }
 }
+
+/* =====================================================================
+   ОКРУЖЕНИЕ: смена дня и ночи, лучи солнца и дождь
+   Только для вида — на езду не влияет.
+   ===================================================================== */
+
+/** полный круг суток, секунд игрового времени (в замедлении сутки тоже идут медленнее) */
+export const DAY_LENGTH = 210;
+/** погода: как часто бросаем жребий и с каким шансом начинается дождь */
+const WEATHER = { checkMin: 20, checkMax: 55, rainChance: 0.35, rainMin: 25, rainMax: 70 };
+
+export interface EnvState {
+  /** время суток в начале забега: 0 — рассвет, 0.3 — день, 0.56 — закат, 0.75 — ночь */
+  phase0: number;
+  rain: number;
+  rainTarget: number;
+  rainEnd: number;
+  nextCheck: number;
+  stars: { x: number; y: number; r: number; tw: number }[];
+  drops: { x: number; y: number; len: number; spd: number }[];
+  splashes: { x: number; y: number; t: number }[];
+  lastCamX: number | null;
+}
+
+function newEnv(r: () => number): EnvState {
+  return {
+    // забег начинается днём — с утра до середины дня
+    phase0: 0.1 + r() * 0.25,
+    rain: 0,
+    rainTarget: 0,
+    rainEnd: 0,
+    nextCheck: 15 + r() * 25,
+    stars: Array.from({ length: 70 }, () => ({ x: r() * VIEW_W, y: r() * VIEW_H * 0.62, r: 0.6 + r() * 1.4, tw: r() * 6.28 })),
+    drops: [],
+    splashes: [],
+    lastCamX: null,
+  };
+}
+
+/** ключевые моменты суток: небо сверху, посередине, у горизонта; чем и насколько подкрасить горы и мир */
+const DAY_KEYS: { at: number; sky: [string, string, string]; tint: string; a: number }[] = [
+  { at: 0.0, sky: ["#8f86c9", "#f2b3c0", "#ffd3a8"], tint: "#ff9a7a", a: 0.1 }, // рассвет
+  { at: 0.08, sky: ["#b9b2ec", "#f6cfd8", "#ffe6c6"], tint: "#ffffff", a: 0 }, // утро
+  { at: 0.3, sky: ["#c9b8ea", "#f3cfd6", "#fbe6c8"], tint: "#ffffff", a: 0 }, // день
+  { at: 0.46, sky: ["#c2b2e6", "#f7cfc0", "#ffd9a6"], tint: "#ffb060", a: 0.06 }, // золотой час
+  { at: 0.56, sky: ["#8a7cc8", "#f29a9a", "#ffb070"], tint: "#ff7a50", a: 0.16 }, // закат
+  { at: 0.63, sky: ["#4f4f9a", "#a97cb8", "#e79a9a"], tint: "#5a4aa0", a: 0.32 }, // сумерки
+  { at: 0.72, sky: ["#1c2150", "#2f3a78", "#4a4f8e"], tint: "#14183f", a: 0.5 }, // ночь
+  { at: 0.9, sky: ["#1c2150", "#2f3a78", "#4a4f8e"], tint: "#14183f", a: 0.5 },
+  { at: 0.96, sky: ["#3b3f86", "#7a6fb0", "#d79aa8"], tint: "#3a3a80", a: 0.3 }, // перед рассветом
+  { at: 1.0, sky: ["#8f86c9", "#f2b3c0", "#ffd3a8"], tint: "#ff9a7a", a: 0.1 },
+];
+/** серое дождливое небо и подкраска */
+const RAIN_SKY: [string, string, string] = ["#8d93a8", "#aeb3c2", "#c6c8d0"];
+const RAIN_TINT = "#56607a";
+
+const hex = (c: string) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+const mix = (a: string, b: string, k: number) => {
+  const x = hex(a);
+  const y = hex(b);
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * k)).join(",")})`;
+};
+const mixRgb = (a: string, b: string, k: number) => {
+  const x = hex(a);
+  const y = hex(b);
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("");
+};
+const smooth = (k: number) => k * k * (3 - 2 * k);
+
+interface Env {
+  phase: number;
+  sky: [string, string, string];
+  tint: string;
+  tintA: number;
+  /** 0 — день, 1 — глубокая ночь */
+  night: number;
+  sun: { x: number; y: number; vis: number; low: number; color: string };
+  moon: { x: number; y: number; vis: number };
+  rain: number;
+}
+
+const devPhase = () => (typeof window !== "undefined" ? (window as unknown as { __safariEnv?: { phase?: number; rain?: number } }).__safariEnv : undefined);
+
+function updateEnv(look: Look, s: RunState, dt: number): Env {
+  const e = look.env;
+  const dev = process.env.NODE_ENV !== "production" ? devPhase() : undefined;
+  const phase = dev?.phase ?? (((e.phase0 + s.time / DAY_LENGTH) % 1) + 1) % 1;
+
+  // погода: время от времени бросаем жребий — начнётся ли дождь; дождь идёт, потом стихает
+  if (s.time >= e.nextCheck) {
+    const r = Math.random();
+    e.nextCheck = s.time + WEATHER.checkMin + r * (WEATHER.checkMax - WEATHER.checkMin);
+    if (e.rainTarget === 0 && Math.random() < WEATHER.rainChance) {
+      e.rainTarget = 0.55 + Math.random() * 0.45;
+      e.rainEnd = s.time + WEATHER.rainMin + Math.random() * (WEATHER.rainMax - WEATHER.rainMin);
+    }
+  }
+  if (e.rainTarget > 0 && s.time > e.rainEnd) e.rainTarget = 0;
+  const target = dev?.rain ?? e.rainTarget;
+  e.rain += Math.sign(target - e.rain) * Math.min(Math.abs(target - e.rain), dt * 0.12);
+  if (dev?.rain !== undefined) e.rain = dev.rain;
+  const rain = e.rain;
+
+  // цвета суток — между двумя ближайшими ключами
+  let i = 0;
+  while (i < DAY_KEYS.length - 2 && DAY_KEYS[i + 1].at <= phase) i++;
+  const A = DAY_KEYS[i];
+  const B = DAY_KEYS[i + 1];
+  const k = smooth(Math.min(1, Math.max(0, (phase - A.at) / Math.max(0.0001, B.at - A.at))));
+  const sky = [0, 1, 2].map((j) => mixRgb(A.sky[j], B.sky[j], k)) as [string, string, string];
+  let tint = mixRgb(A.tint, B.tint, k);
+  let tintA = A.a + (B.a - A.a) * k;
+  const night = Math.min(1, Math.max(0, tintA / 0.5)) * (phase > 0.6 || phase < 0.05 ? 1 : 0);
+  // дождь: небо сереет, всё вокруг чуть темнее и холоднее
+  const rk = rain * 0.6;
+  const skyR = sky.map((c, j) => mixRgb(c, mixRgb(RAIN_SKY[j], c, night * 0.6), rk)) as [string, string, string];
+  if (rain > 0) {
+    tint = mixRgb(tint, RAIN_TINT, rain * 0.6 * (1 - night * 0.5));
+    tintA = Math.min(0.62, tintA + rain * 0.18);
+  }
+
+  // солнце идёт по дуге с рассвета до заката, луна — ночью
+  const su = phase / 0.6;
+  const sunUp = su > 0 && su < 1 ? Math.sin(Math.PI * su) : 0;
+  const sun = {
+    x: VIEW_W * (0.1 + 0.8 * su),
+    y: 470 - sunUp * 360,
+    vis: Math.min(1, sunUp * 3) * (1 - rain * 0.85),
+    low: 1 - Math.min(1, sunUp * 1.6),
+    color: mixRgb("#fff4d6", "#ffb27a", 1 - Math.min(1, sunUp * 1.8)),
+  };
+  const mu = (((phase - 0.6) % 1) + 1) % 1 / 0.42;
+  const moonUp = mu > 0 && mu < 1 ? Math.sin(Math.PI * mu) : 0;
+  const moon = { x: VIEW_W * (0.15 + 0.7 * mu), y: 430 - moonUp * 330, vis: Math.min(1, moonUp * 3) * (1 - rain * 0.8) };
+  return { phase, sky: skyR, tint, tintA, night, sun, moon, rain };
+}
+
+/** небо: градиент по времени суток, звёзды, солнце или луна */
+function drawSky(ctx: CanvasRenderingContext2D, look: Look, env: Env, t: number) {
+  const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  g.addColorStop(0, env.sky[0]);
+  g.addColorStop(0.55, env.sky[1]);
+  g.addColorStop(1, env.sky[2]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // звёзды мерцают; в дождь их не видно
+  const sa = env.night * (1 - env.rain);
+  if (sa > 0.02) {
+    ctx.fillStyle = "#fffbe8";
+    for (const st of look.env.stars) {
+      ctx.globalAlpha = sa * (0.55 + 0.45 * Math.sin(t * 1.7 + st.tw));
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // солнце: днём светлое, у горизонта — оранжевое и крупнее, с мягким ореолом
+  if (env.sun.vis > 0.01) {
+    const { x, y, color } = env.sun;
+    const r = 46 + env.sun.low * 10;
+    ctx.globalAlpha = env.sun.vis;
+    const halo = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 3.2);
+    halo.addColorStop(0, color + "88");
+    halo.addColorStop(1, color + "00");
+    ctx.fillStyle = halo;
+    ctx.fillRect(x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // луна: бледная, с парой пятен и голубым ореолом
+  if (env.moon.vis > 0.01) {
+    const { x, y } = env.moon;
+    ctx.globalAlpha = env.moon.vis;
+    const halo = ctx.createRadialGradient(x, y, 30, x, y, 120);
+    halo.addColorStop(0, "rgba(200, 210, 255, .35)");
+    halo.addColorStop(1, "rgba(200, 210, 255, 0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(x - 120, y - 120, 240, 240);
+    ctx.fillStyle = "#f1efff";
+    ctx.beginPath();
+    ctx.arc(x, y, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(170, 170, 210, .45)";
+    for (const [dx, dy, r] of [
+      [-10, -8, 7],
+      [9, 6, 5],
+      [-4, 12, 4],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** лучи солнца: мягкие полосы света веером от солнца, медленно колышутся.
+    Сильнее утром и вечером, когда солнце низко; в дождь гаснут */
+function drawRays(ctx: CanvasRenderingContext2D, env: Env, t: number) {
+  const { sun } = env;
+  // когда солнце совсем низко и спряталось за горы и склон — лучей нет
+  const above = Math.min(1, Math.max(0, (390 - sun.y) / 130));
+  const a = sun.vis * (0.35 + 0.65 * sun.low) * 0.55 * above;
+  if (a < 0.02) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const R = 900;
+  const beams = 9;
+  for (let i = 0; i < beams; i++) {
+    // лучи смотрят вниз и в стороны от солнца
+    const base = Math.PI * (0.2 + (0.6 * i) / (beams - 1));
+    const ang = base + Math.sin(t * 0.13 + i * 1.7) * 0.05;
+    const w = 0.035 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.21 + i * 2.3));
+    const g = ctx.createRadialGradient(sun.x, sun.y, 20, sun.x, sun.y, R);
+    const k = a * (0.6 + 0.4 * Math.sin(t * 0.3 + i));
+    g.addColorStop(0, `rgba(255, 236, 200, ${0.22 * k})`);
+    g.addColorStop(0.5, `rgba(255, 226, 190, ${0.1 * k})`);
+    g.addColorStop(1, "rgba(255, 220, 180, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(sun.x, sun.y);
+    ctx.lineTo(sun.x + Math.cos(ang - w) * R, sun.y + Math.sin(ang - w) * R);
+    ctx.lineTo(sun.x + Math.cos(ang + w) * R, sun.y + Math.sin(ang + w) * R);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** дождь: косые струйки (смещаются, когда камера едет), брызги на земле, тучки сверху */
+function drawRain(ctx: CanvasRenderingContext2D, s: RunState, look: Look, env: Env, dt: number) {
+  const e = look.env;
+  const cam = look.cam;
+  const camDX = e.lastCamX === null ? 0 : (cam.x - e.lastCamX) * cam.zoom;
+  e.lastCamX = cam.x;
+  const want = Math.round(260 * env.rain);
+  if (want === 0 && !e.drops.length) return;
+
+  // тучи: мягкие серые пятна вдоль верха экрана
+  if (env.rain > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, env.rain * 1.2) * 0.55;
+    ctx.fillStyle = mix("#7b8096", "#2a2f52", env.night);
+    for (let i = 0; i < 7; i++) {
+      const cx = (((i * 173 - (cam.x * 0.05) % 1200) % 1200) + 1200) % 1200 - 120;
+      ctx.beginPath();
+      ctx.ellipse(cx, -10 + (i % 3) * 14, 150 + (i % 2) * 60, 55, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // струйки: падают наискосок; когда герой едет, их «сносит» назад
+  while (e.drops.length < want) e.drops.push({ x: Math.random() * (VIEW_W + 300), y: Math.random() * VIEW_H, len: 10 + Math.random() * 14, spd: 700 + Math.random() * 400 });
+  if (e.drops.length > want) e.drops.length = Math.max(want, e.drops.length - 4);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = env.night > 0.5 ? "rgba(190, 200, 240, .45)" : "rgba(235, 240, 255, .6)";
+  const slant = 0.22;
+  ctx.beginPath();
+  for (const d of e.drops) {
+    d.y += d.spd * dt;
+    d.x -= d.spd * slant * dt + camDX * 0.6;
+    if (d.y > VIEW_H + 20 || d.x < -40) {
+      d.y = -20 - Math.random() * 60;
+      d.x = Math.random() * (VIEW_W + 300);
+    }
+    ctx.moveTo(d.x, d.y);
+    ctx.lineTo(d.x + d.len * slant, d.y - d.len);
+  }
+  ctx.stroke();
+
+  // брызги на склоне: маленькие дужки там, где капли падают на землю
+  const n = env.rain * dt * 45;
+  for (let i = 0; i < Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); i++) {
+    const sx = Math.random() * VIEW_W;
+    const wx = cam.x + sx / cam.zoom;
+    if (s.terrain.chasmAt(wx)) continue;
+    const sy = (s.terrain.y(wx) - cam.y) * cam.zoom;
+    if (sy > 0 && sy < VIEW_H) e.splashes.push({ x: sx, y: sy, t: 0 });
+  }
+  ctx.lineWidth = 1.4;
+  for (const sp of e.splashes) {
+    sp.t += dt;
+    sp.x -= camDX;
+    const k = sp.t / 0.28;
+    ctx.globalAlpha = (1 - k) * 0.8;
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y - 1, 2 + k * 7, 1 + k * 2.5, 0, Math.PI, 0);
+    ctx.stroke();
+  }
+  e.splashes = e.splashes.filter((sp) => sp.t < 0.28);
+  ctx.restore();
+}
+
+/** слой для гор и мира: тот же размер, что и основной холст */
+const layers = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+function layerFor(ctx: CanvasRenderingContext2D) {
+  const main = ctx.canvas as HTMLCanvasElement;
+  let L = layers.get(main);
+  if (!L) {
+    const c = document.createElement("canvas");
+    L = c.getContext("2d")!;
+    layers.set(main, L);
+  }
+  if (L.canvas.width !== main.width || L.canvas.height !== main.height) {
+    L.canvas.width = main.width;
+    L.canvas.height = main.height;
+  }
+  return L;
+}
+
+/** сколько сейчас дождя (0…1) — для звука */
+export const rainLevel = (look: Look) => look.env.rain;
