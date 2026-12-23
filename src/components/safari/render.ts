@@ -783,6 +783,9 @@ function drawShield(ctx: CanvasRenderingContext2D, s: RunState) {
 type HeroAnim = "ride" | "jump" | "spin" | "fall";
 /** анимации героя: сколько кадров, скорость и где подошвы (у разных поз — разная высота) */
 const HERO_ART: Record<string, Partial<Record<HeroAnim, { n: number; fps: number; feet: number }>>> = {
+  lyupi: {
+    ride: { n: 4, fps: 8, feet: 264 },
+  },
   pupo: {
     ride: { n: 4, fps: 8, feet: 257 },
     jump: { n: 4, fps: 8, feet: 236 },
