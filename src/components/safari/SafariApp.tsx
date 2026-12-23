@@ -169,6 +169,7 @@ export default function SafariApp() {
               addPopup(lk, s, "Липко!", "#c98612", !lk.honeyHinted ? "мёд тормозит — прыгайте на него сверху" : undefined);
               lk.honeyHinted = true;
             }
+            else if (e.t === "syrup") addPopup(lk, s, "Сироп!", "#d6458a", "разгон!");
             else if (e.t === "honey") {
               addSplash(lk, s, s.rider.x, 22 + Math.min(3, e.flips) * 4);
               const title = e.flips ? `Сальто ×${e.flips} в мёд!` : "Медовый прыжок!";

@@ -5,7 +5,7 @@
    Когда появятся рисунки, меняются только функции этого файла.
    ===================================================================== */
 
-import { groundY, honeyAt, type Honey, type RunState } from "@/safari/engine";
+import { groundY, honeyAt, syrupAt, type Honey, type RunState } from "@/safari/engine";
 import { rng } from "@/safari/terrain";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
@@ -370,6 +370,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     }
     ctx.restore();
   }
+  // сиропные облачка: струйка сиропа льётся на склон и стекает по нему
+  for (const sy of s.syrups) {
+    if (sy.x + sy.len < x0 - 40 || sy.x > x1 + 120) continue;
+    drawSyrup(ctx, s, sy.x, sy.len);
+  }
+
   // медовые брызги
   ctx.fillStyle = "#f5b73a";
   ctx.strokeStyle = INK;
@@ -414,7 +420,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   if (p.grounded && s.rider.speed > 0 && Math.random() < 0.7)
     look.dust.push({ x: p.x - 10, y: p.y - 2, vx: -40 - Math.random() * 60, vy: -40 - Math.random() * 60, t: 0 });
   // на мёде из-под доски летят медовые капли
-  ctx.fillStyle = honeyAt(s, p.x) && p.grounded ? "#f2b33d" : "#d9efb8";
+  ctx.fillStyle = !p.grounded ? "#d9efb8" : honeyAt(s, p.x) ? "#f2b33d" : syrupAt(s, p.x) ? "#f58fbf" : "#d9efb8";
   for (const d of look.dust) {
     d.t += dt;
     d.x += d.vx * dt;
@@ -457,6 +463,24 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   // на мёде герой покачивается вместе с волнами
   const bob = onHoney ? honeyWave(look, s, onHoney, p.x) : 0;
   ctx.translate(0, bob);
+  // разгон от сиропа: розовые полосы скорости за героем
+  if (s.boost > 0) {
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      const k = (s.time * 7 + i * 0.37) % 1;
+      const ly = p.y - 14 - i * 9 + Math.sin(i * 2.3) * 3;
+      const lx = p.x - 30 - k * 70;
+      ctx.globalAlpha = Math.min(1, s.boost * 1.5) * (1 - k) * 0.85;
+      ctx.strokeStyle = i % 2 ? "#f58fbf" : "#ffd0e4";
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx - 30, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   drawRider(ctx, s);
   ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
@@ -607,5 +631,134 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
     ctx.fill();
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+const SYRUP = "#f27fb2";
+const SYRUP_LIGHT = "#ffc2dc";
+
+/** облачко над склоном, струйка из него и сироп, стекающий по земле на len px */
+function drawSyrup(ctx: CanvasRenderingContext2D, s: RunState, sx: number, len: number) {
+  const T = s.terrain;
+  const t = s.time;
+  const gy = T.y(sx);
+  const cx = sx + 6;
+  const cy = gy - 250 + Math.sin(t * 1.4 + sx) * 6;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // сироп на земле: толще у места падения, к концу сходит на нет
+  const th = (x: number) => {
+    const u = (x - sx) / len;
+    return 2 + 6 * Math.pow(Math.max(0, 1 - u), 0.7) + 0.8 * Math.sin(x / 17 - t * 4);
+  };
+  ctx.beginPath();
+  ctx.moveTo(sx - 14, T.y(sx - 14) + 1);
+  for (let x = sx - 10; x <= sx + len; x += 5) ctx.lineTo(x, T.y(x) - th(x));
+  const tipX = sx + len;
+  ctx.quadraticCurveTo(tipX + 10, T.y(tipX + 6) - 1, tipX + 4, T.y(tipX + 4) + 2);
+  for (let x = sx + len; x >= sx - 14; x -= 10) ctx.lineTo(x, T.y(x) + 2);
+  ctx.closePath();
+  ctx.fillStyle = SYRUP;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  // светлые блики бегут по течению
+  ctx.strokeStyle = SYRUP_LIGHT;
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < Math.ceil(len / 90); i++) {
+    const bx = sx + ((i * 90 + t * 70) % len);
+    const u = (bx - sx) / len;
+    if (u > 0.85) continue;
+    ctx.beginPath();
+    for (let k = 0; k <= 4; k++) {
+      const x = bx + k * 5;
+      const y = T.y(x) - th(x) + 2.5;
+      if (k) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // капля на конце потихоньку ползёт вперёд и пропадает: сироп течёт
+  const crawl = (t * 0.6) % 1;
+  const dx = tipX + 6 + crawl * 26;
+  ctx.globalAlpha = 1 - crawl;
+  ctx.beginPath();
+  ctx.ellipse(dx, T.y(dx) - 2, 4, 2.5, Math.atan(T.slope(dx)), 0, Math.PI * 2);
+  ctx.fillStyle = SYRUP;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // струйка: чуть колышется, внутри бегут капли
+  const top = cy + 16;
+  ctx.beginPath();
+  for (let y = top; y <= gy; y += 6) {
+    const x = cx + Math.sin(y / 23 + t * 5) * 1.6;
+    if (y === top) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = SYRUP;
+  ctx.stroke();
+  ctx.fillStyle = SYRUP_LIGHT;
+  for (let i = 0; i < 5; i++) {
+    const y = top + ((t * 320 + i * ((gy - top) / 5)) % (gy - top));
+    ctx.beginPath();
+    ctx.ellipse(cx + Math.sin(y / 23 + t * 5) * 1.6, y, 1.4, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // всплеск там, где струйка падает на землю
+  ctx.fillStyle = SYRUP;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    const k = (t * 2.2 + i / 3) % 1;
+    const a = -Math.PI / 2 + (i - 1) * 0.9;
+    const r = 6 + k * 16;
+    ctx.globalAlpha = 1 - k;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * r, gy - 6 + Math.sin(a) * r + k * k * 14, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // облачко: пухлое, снизу порозовевшее от сиропа
+  const puffs: [number, number, number][] = [
+    [-34, 4, 18],
+    [-14, -10, 24],
+    [12, -14, 26],
+    [36, 0, 19],
+    [0, 8, 22],
+  ];
+  const cloud = () => {
+    ctx.beginPath();
+    for (const [px, py, pr] of puffs) {
+      ctx.moveTo(cx + px + pr, cy + py);
+      ctx.arc(cx + px, cy + py, pr, 0, Math.PI * 2);
+    }
+  };
+  cloud();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  const cg = ctx.createLinearGradient(0, cy - 40, 0, cy + 30);
+  cg.addColorStop(0, "#fffafc");
+  cg.addColorStop(0.6, "#ffe3ef");
+  cg.addColorStop(1, "#ffb8d6");
+  ctx.fillStyle = cg;
+  cloud();
+  ctx.fill();
+  // капля, которая вот-вот сорвётся
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 26, 5, 6, 0, 0, Math.PI * 2);
+  ctx.fillStyle = SYRUP;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.restore();
 }
