@@ -23,6 +23,10 @@ const OVER_LOCK_MS = 1000;
 /** в начале забега задания висят на экране, а время замедлено: сколько секунд и во сколько раз медленнее */
 const INTRO_SECS = 3;
 const INTRO_SLOW = 0.25;
+/** прыжок над пропастью: время идёт медленнее (во столько раз), плавно входит и выходит */
+const EPIC_SLOW = 0.35;
+const EPIC_IN = 7;
+const EPIC_OUT = 4;
 /** последние столько секунд замедление плавно уходит */
 const INTRO_EASE = 0.7;
 
@@ -121,6 +125,9 @@ export default function SafariApp() {
     let acc = 0;
     let hudT = 0;
     let demoJump = 0;
+    // насколько сейчас включено замедление над пропастью: 0…1
+    let epic = 0;
+    let scale = 1;
 
     const frame = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -134,13 +141,19 @@ export default function SafariApp() {
       const ph = phaseRef.current;
       if (ph !== "paused") {
         // замедление в начале забега: время идёт в INTRO_SLOW раз медленнее, в конце плавно разгоняется
-        let scale = 1;
+        scale = 1;
         if (ph === "play" && introLeft.current > 0) {
           introLeft.current = Math.max(0, introLeft.current - dt);
           const k = Math.min(1, introLeft.current / INTRO_EASE);
           scale = 1 - (1 - INTRO_SLOW) * k;
           if (introLeft.current === 0) setIntro(false);
         }
+        // летим над пропастью и ещё можем долететь — эпичное замедление
+        const p = s.rider;
+        const c = s.terrain.chasmAt(p.x, 30);
+        const over = ph === "play" && !s.over && !p.grounded && !!c && p.x < c.x + c.w && p.vx > 0 && p.y < s.terrain.y(c.x + c.w) + 30;
+        epic = over ? Math.min(1, epic + dt * EPIC_IN) : Math.max(0, epic - dt * EPIC_OUT);
+        scale *= 1 - (1 - EPIC_SLOW) * epic;
         acc += dt * scale;
         while (acc >= DT) {
           acc -= DT;
@@ -206,7 +219,19 @@ export default function SafariApp() {
         cv.height = h;
       }
       ctx.setTransform(w / VIEW_W, 0, 0, h / VIEW_H, 0, 0);
-      draw(ctx, s, lk, ph === "paused" ? 0 : introLeft.current > 0 && ph === "play" ? dt * INTRO_SLOW : dt);
+      draw(ctx, s, lk, ph === "paused" ? 0 : dt * scale);
+      if (epic > 0.01 && ph !== "paused") {
+        // кинематографичные полосы сверху и снизу и затемнение по краям
+        const bar = 34 * epic;
+        ctx.fillStyle = "#1c1917";
+        ctx.fillRect(0, 0, VIEW_W, bar);
+        ctx.fillRect(0, VIEW_H - bar, VIEW_W, bar);
+        const vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.35, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.62);
+        vg.addColorStop(0, "rgba(28, 25, 23, 0)");
+        vg.addColorStop(1, `rgba(28, 25, 23, ${0.4 * epic})`);
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      }
 
       hudT += dt;
       if (hudT > 0.1 && ph === "play") {
