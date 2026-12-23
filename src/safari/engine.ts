@@ -53,8 +53,31 @@ export const PHYS = {
   powerTime: 3,
   powerPerCombo: 0.5,
   powerMax: 6,
+  /** сколько раз тапнуть, чтобы подняться после падения */
+  getUpTaps: 8,
+  /** скорость, с которой герой снова трогается после падения, px/с */
+  getUpSpeed: 320,
   /** сколько секунд на земле держится комбо */
   comboTime: 2.5,
+};
+
+/** Лавина из листьев: идёт слева из-за экрана. Догнала — забег окончен.
+    Её скорость — доля средней скорости героя за последние секунды (follow),
+    и эта доля со временем растёт: пока едешь бодро, она отстаёт; упал, застрял
+    на подъёме — нагоняет. Дальше maxGap не отпускает, чтобы всегда оставаться угрозой. */
+export const AVALANCHE = {
+  /** с какого отставания начинает, px */
+  startGap: 1300,
+  /** за сколько секунд «средняя скорость героя» догоняет текущую */
+  avgTime: 3,
+  /** доля средней скорости героя: в начале и прибавка за секунду забега, до предела */
+  follow: 0.86,
+  followGrowth: 0.0006,
+  followMax: 0.98,
+  /** даже если герой стоит, лавина идёт не медленнее, px/с */
+  minSpeed: 380,
+  /** дальше этого отставания не отпускает, px */
+  maxGap: 1400,
 };
 
 export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, bounce: 150, smash: 50, coin: 0 };
@@ -122,11 +145,14 @@ export type SafariEvent =
   | { t: "coin" }
   | { t: "rock" }
   | { t: "bounce"; points: number; combo: number }
-  | { t: "smash"; x: number; y: number; points: number; power: boolean }
+  | { t: "smash"; x: number; y: number; points: number; by: "power" | "tough" | "fall" }
+  | { t: "knock" }
+  | { t: "tap"; left: number }
+  | { t: "getup" }
+  | { t: "caught" }
   | { t: "power"; secs: number }
   | { t: "shield" }
-  | { t: "tumble" }
-  | { t: "crash" };
+  | { t: "tumble" };
 
 export interface RunState {
   terrain: Terrain;
@@ -144,6 +170,11 @@ export interface RunState {
   steepSeen: number;
   combo: number;
   comboTimer: number;
+  /** герой упал и лежит: сколько раз уже тапнули, чтобы подняться */
+  knocked: boolean;
+  getUp: number;
+  /** лавина: где её передний край (x) и с какой скоростью идёт */
+  avalanche: { x: number; speed: number; avg: number };
   /** сколько секунд ещё длится неуязвимость после комбо */
   power: number;
   /** на сколько её включили — для полоски на табло */
@@ -184,6 +215,9 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     comboTimer: 0,
     power: 0,
     powerFull: 0,
+    knocked: false,
+    getUp: 0,
+    avalanche: { x: x - AVALANCHE.startGap, speed: AVALANCHE.minSpeed, avg: speed },
     stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, bounces: 0, smashed: 0, score: 0 },
     startX: x,
     time: 0,
@@ -280,6 +314,37 @@ export function step(s: RunState, input: Input) {
   s.time += dt;
   p.hold = input.down ? p.hold + dt : 0;
   if (s.power > 0) s.power = Math.max(0, s.power - dt);
+
+  // лавина идёт всегда (кроме дзена)
+  if (!s.zen) {
+    const av = s.avalanche;
+    // считаем по горизонтали: лавина и отставание — вдоль x (на крутом склоне полная скорость заметно больше)
+    const v = s.knocked ? 0 : Math.max(0, p.vx);
+    av.avg += (v - av.avg) * Math.min(1, dt / AVALANCHE.avgTime);
+    const follow = Math.min(AVALANCHE.followMax, AVALANCHE.follow + AVALANCHE.followGrowth * s.time);
+    av.speed = Math.max(AVALANCHE.minSpeed, av.avg * follow);
+    av.x = Math.max(av.x + av.speed * dt, p.x - AVALANCHE.maxGap);
+    if (av.x >= p.x) {
+      s.over = true;
+      s.events.push({ t: "caught" });
+      return;
+    }
+  }
+
+  // лежит после падения: стоит на месте, пока не натапает подъём
+  if (s.knocked) {
+    p.y = groundY(s, p.x);
+    if (input.pressed) {
+      s.getUp++;
+      if (s.getUp >= PHYS.getUpTaps) {
+        s.knocked = false;
+        p.speed = PHYS.getUpSpeed;
+        p.angle = Math.atan(groundSlope(s, p.x));
+        s.events.push({ t: "getup" });
+      } else s.events.push({ t: "tap", left: PHYS.getUpTaps - s.getUp });
+    }
+    return;
+  }
 
   if (p.grounded) {
     const slope = groundSlope(s, p.x);
@@ -394,12 +459,17 @@ export function step(s: RunState, input: Input) {
       if (!s.zen) s.stats.score += points;
       if (s.combo) s.comboTimer = PHYS.comboTime;
       s.stats.smashed++;
-      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points, power: true });
+      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points, by: "power" });
     } else if (char.skillId === "tough") {
       rk.broken = true;
       p.speed *= 0.8;
-      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points: 0, power: false });
-    } else fall(s);
+      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points: 0, by: "tough" });
+    } else {
+      // врезался: камень рушится, а герой падает и останавливается
+      rk.broken = true;
+      s.events.push({ t: "smash", x: rk.x, y: T.y(rk.x) - rk.h * 0.6, points: 0, by: "fall" });
+      fall(s);
+    }
   }
 
   // монетки
@@ -515,7 +585,7 @@ function land(s: RunState, gy: number, tolerance: number) {
   if (flips) checkPower(s);
 }
 
-/** падение: щит, дзен-кувырок или конец забега */
+/** падение: щит, дзен-кувырок или «лежит и тапает, чтобы встать» */
 function fall(s: RunState) {
   const p = s.rider;
   const recover = (ev: SafariEvent, keep: number) => {
@@ -533,8 +603,20 @@ function fall(s: RunState) {
     s.buffs.shield = false;
     return recover({ t: "shield" }, 0.6);
   }
-  s.over = true;
-  s.events.push({ t: "crash" });
+  // падение: герой лежит на месте, пока не поднимется тапами; сзади тем временем идёт лавина
+  p.grounded = true;
+  p.y = groundY(s, p.x);
+  p.angle = Math.atan(groundSlope(s, p.x));
+  p.speed = 0;
+  p.vx = 0;
+  p.vy = 0;
+  p.angVel = 0;
+  s.combo = 0;
+  s.comboTimer = 0;
+  s.power = 0;
+  s.knocked = true;
+  s.getUp = 0;
+  s.events.push({ t: "knock" });
 }
 
 /** удобная подпись скорости для табло, км/ч */
