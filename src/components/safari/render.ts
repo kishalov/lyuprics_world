@@ -97,7 +97,10 @@ export function moveCamera(look: Look, s: RunState, dt: number) {
   const p = s.rider;
   const ground = s.terrain.y(p.x);
   const height = Math.max(0, ground - p.y);
-  const zoomTarget = Math.max(0.68, Math.min(1, 1 - (height - 60) / 700));
+  let zoomTarget = Math.max(0.68, Math.min(1, 1 - (height - 60) / 700));
+  // над пропастью камера отъезжает, чтобы был виден дальний край
+  const c = s.terrain.chasmAt(p.x, 30);
+  if (c && !p.grounded && p.x < c.x + c.w) zoomTarget = Math.min(zoomTarget, Math.max(0.68, 0.92 - c.w / 1400));
   look.cam.zoom += (zoomTarget - look.cam.zoom) * Math.min(1, dt * 3);
   const z = look.cam.zoom;
   look.cam.x = p.x - (VIEW_W * 0.3) / z;
