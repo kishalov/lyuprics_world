@@ -37,6 +37,10 @@ export interface Camera {
 
 export interface Look {
   cam: Camera;
+  /** «средняя» высота камеры: медленно догоняет камеру. Горы сдвигаются только
+      от отклонения камеры от неё (прыжки, трамплины), а не от того, что склон
+      всё время идёт вниз — иначе за долгий забег горы уезжали бы за край экрана */
+  baseY: number | null;
   popups: Popup[];
   /** снежная пыль из-под доски */
   dust: { x: number; y: number; vx: number; vy: number; t: number }[];
@@ -68,6 +72,7 @@ export function newLook(seed: number): Look {
   });
   return {
     cam: { x: 0, y: 0, zoom: 1 },
+    baseY: null,
     popups: [],
     dust: [],
     debris: [],
@@ -88,6 +93,8 @@ export function moveCamera(look: Look, s: RunState, dt: number) {
   const focus = (p.y + Math.min(ground, p.y + 200)) / 2;
   const ty = focus - (VIEW_H * 0.56) / z;
   look.cam.y += (ty - look.cam.y) * Math.min(1, dt * 6);
+  if (look.baseY === null) look.baseY = look.cam.y;
+  look.baseY += (look.cam.y - look.baseY) * Math.min(1, dt * 0.8);
 }
 
 /** камень разлетается на куски */
@@ -120,7 +127,8 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   /* дальние ряды гор: рисуются в экранных координатах со своим сдвигом */
   for (const r of look.ridges) {
     const off = cam.x * r.k;
-    const yOff = (cam.y * r.k) / 3;
+    // лёгкий вертикальный параллакс — от отклонения камеры, в пределах ±40 единиц
+    const yOff = Math.max(-40, Math.min(40, ((cam.y - (look.baseY ?? cam.y)) * r.k) / 2));
     ctx.beginPath();
     ctx.moveTo(0, VIEW_H);
     for (let sx = 0; sx <= VIEW_W + 8; sx += 8) {
