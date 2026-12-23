@@ -5,7 +5,7 @@
    Когда появятся рисунки, меняются только функции этого файла.
    ===================================================================== */
 
-import { groundY, honeyAt, syrupAt, type Honey, type RunState } from "@/safari/engine";
+import { chasmAt, groundY, honeyAt, syrupAt, type Honey, type RunState } from "@/safari/engine";
 import { rng } from "@/safari/terrain";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
@@ -243,6 +243,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     const k = Math.sin(x * 12.9898) * 43758.5453;
     const r = k - Math.floor(k);
     if (r < 0.45) continue;
+    if (chasmAt(s, x - 6) || chasmAt(s, x + 6)) continue;
     const gy = s.terrain.y(x);
     const h = 6 + r * 8;
     ctx.moveTo(x - 3, gy + 1);
@@ -251,6 +252,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     ctx.lineTo(x + 4, gy - h * 0.8);
   }
   ctx.stroke();
+
+  // пропасти: тёмная расщелина с земляными стенками
+  for (const c of s.chasms) {
+    if (c.x + c.w < x0 - 40 || c.x > x1 + 40) continue;
+    drawChasm(ctx, s, c.x, c.w, bottom);
+  }
 
   // трамплины-лепестки: огромный лепесток лежит на склоне, кончик приподнят
   for (const rp of s.ramps) {
@@ -878,5 +885,105 @@ export function drawFeather(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = "#8f7bbd";
   ctx.stroke();
+  ctx.restore();
+}
+
+/** пропасть от a до a + w: расщелина уходит за низ экрана, по краям — земляные стенки с травяной кромкой */
+function drawChasm(ctx: CanvasRenderingContext2D, s: RunState, a: number, w: number, bottom: number) {
+  const T = s.terrain;
+  const b = a + w;
+  const ya = T.y(a);
+  const yb = T.y(b);
+  // зазубренная стенка: x на глубине d от края (dir = 1 — левая стенка уходит вправо)
+  const jag = (x: number, y0: number, dir: number) => {
+    const pts: [number, number][] = [];
+    for (let d = 0; y0 + d < bottom + 40; d += 26) {
+      const k = Math.sin((x + d) * 0.37) * 0.5 + 0.5;
+      pts.push([x + dir * (4 + k * 12 + Math.min(d, 260) * 0.05), y0 + d]);
+    }
+    pts.push([x + dir * 18, bottom + 40]);
+    return pts;
+  };
+  const left = jag(a, ya, 1);
+  const right = jag(b, yb, -1);
+  ctx.save();
+  // глубина: тёмная, внизу совсем чёрная
+  ctx.beginPath();
+  ctx.moveTo(a - 2, ya - 3);
+  for (let x = a; x <= b; x += 6) ctx.lineTo(x, T.y(x) - 3);
+  ctx.lineTo(b + 2, yb - 3);
+  ctx.lineTo(b + 2, bottom + 40);
+  ctx.lineTo(a - 2, bottom + 40);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, Math.min(ya, yb), 0, Math.min(ya, yb) + 360);
+  g.addColorStop(0, "#5b4a6e");
+  g.addColorStop(0.45, "#2e2338");
+  g.addColorStop(1, "#140f19");
+  ctx.fillStyle = g;
+  ctx.fill();
+  // земляные стенки
+  const wall = (x: number, y0: number, pts: [number, number][]) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y0 - 2);
+    for (const [px, py] of pts) ctx.lineTo(px, py);
+    ctx.lineTo(x, bottom + 40);
+    ctx.closePath();
+    const wg = ctx.createLinearGradient(0, y0, 0, y0 + 300);
+    wg.addColorStop(0, "#8a6a4a");
+    wg.addColorStop(1, "#4a3828");
+    ctx.fillStyle = wg;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, y0 - 2);
+    for (const [px, py] of pts) ctx.lineTo(px, py);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    // слои земли
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(40, 28, 18, .45)";
+    for (let i = 1; i < 6; i++) {
+      const yy = y0 + i * 34;
+      const p = pts.find(([, py]) => py >= yy) ?? pts[pts.length - 1];
+      ctx.beginPath();
+      ctx.moveTo(x, yy);
+      ctx.lineTo(x + (p[0] - x) * 0.7, yy + 3);
+      ctx.stroke();
+    }
+  };
+  wall(a, ya, left);
+  wall(b, yb, right);
+  // травяная кромка, нависающая над краем, и свисающие корешки
+  ctx.lineCap = "round";
+  for (const [x, y0, dir] of [
+    [a, ya, 1],
+    [b, yb, -1],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x - dir * 16, y0);
+    ctx.quadraticCurveTo(x + dir * 4, y0 - 2, x + dir * 9, y0 + 7);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#8fc46e";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + dir * 6, y0 + 4);
+    ctx.quadraticCurveTo(x + dir * 12, y0 + 22, x + dir * 8, y0 + 34 + Math.sin(s.time * 1.5 + x) * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#3b2a1c";
+    ctx.stroke();
+  }
+  // в глубине клубится туман
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = "#b9a7d6";
+  for (let i = 0; i < 3; i++) {
+    const mx = a + w * (0.2 + 0.3 * i) + Math.sin(s.time * 0.8 + i * 2) * 10;
+    const my = Math.max(ya, yb) + 150 + i * 18;
+    ctx.beginPath();
+    ctx.ellipse(mx, my, w * 0.3, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
