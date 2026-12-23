@@ -155,6 +155,26 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   const x1 = cam.x + VIEW_W / z + 20;
   const bottom = cam.y + VIEW_H / z + 40;
 
+  // камни рисуются ДО склона: нижняя часть уходит под снег, и на неровном склоне
+  // камень выглядит вкопанным, а не висящим или наложенным поверх
+  for (const rk of s.rocks) {
+    if (rk.broken || rk.x < x0 - 40 || rk.x > x1 + 40) continue;
+    const gy = s.terrain.y(rk.x);
+    const half = rk.h * 1.05;
+    // запас вниз — чтобы низ был под снегом с обеих сторон даже на крутом склоне
+    const sink = rk.h * 0.6 + half * Math.abs(s.terrain.slope(rk.x));
+    ctx.beginPath();
+    ctx.ellipse(rk.x, gy - rk.h * 0.45, half, rk.h * 0.75, 0, Math.PI, 0);
+    ctx.lineTo(rk.x + half, gy + sink);
+    ctx.lineTo(rk.x - half, gy + sink);
+    ctx.closePath();
+    ctx.fillStyle = "#9a8f86";
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+
   // склон
   ctx.beginPath();
   ctx.moveTo(x0, bottom);
@@ -204,22 +224,6 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     for (let x = rp.x; x <= end; x += 5) ctx.lineTo(x, groundY(s, x));
     ctx.lineTo(end, groundY(s, end));
     ctx.lineTo(end, s.terrain.y(end) + 3);
-    ctx.stroke();
-  }
-
-  // камни
-  for (const rk of s.rocks) {
-    if (rk.broken || rk.x < x0 - 40 || rk.x > x1 + 40) continue;
-    const gy = s.terrain.y(rk.x);
-    ctx.beginPath();
-    ctx.ellipse(rk.x, gy - rk.h * 0.45, rk.h * 1.05, rk.h * 0.75, 0, Math.PI, 0);
-    ctx.lineTo(rk.x + rk.h * 1.05, gy + 4);
-    ctx.lineTo(rk.x - rk.h * 1.05, gy + 4);
-    ctx.closePath();
-    ctx.fillStyle = "#9a8f86";
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = INK;
     ctx.stroke();
   }
 
