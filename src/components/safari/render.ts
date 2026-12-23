@@ -6,7 +6,7 @@
    ===================================================================== */
 
 import { chasmAt, groundY, honeyAt, syrupAt, type Honey, type RunState } from "@/safari/engine";
-import { rng } from "@/safari/terrain";
+import { chasmWallX, rng } from "@/safari/terrain";
 import { getBoard, type Board } from "@/safari/content";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
@@ -107,8 +107,10 @@ export function moveCamera(look: Look, s: RunState, dt: number) {
   look.cam.zoom += (zoomTarget - look.cam.zoom) * Math.min(1, dt * 3);
   const z = look.cam.zoom;
   look.cam.x = p.x - (VIEW_W * 0.3) / z;
-  // по вертикали держим середину между героем и землёй под ним
-  const focus = (p.y + Math.min(ground, p.y + 200)) / 2;
+  // по вертикали держим середину между героем и землёй под ним;
+  // падает в пропасть — камера остаётся у края, а герой проваливается вниз за экран
+  const fy = s.falling ? Math.min(p.y, s.terrain.y(s.falling.x + s.falling.w) + 40) : p.y;
+  const focus = (fy + Math.min(ground, fy + 200)) / 2;
   const ty = focus - (VIEW_H * 0.56) / z;
   look.cam.y += (ty - look.cam.y) * Math.min(1, dt * 6);
   if (look.baseY === null) look.baseY = look.cam.y;
@@ -655,6 +657,15 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   const c = s.char;
   ctx.save();
   ctx.translate(p.x, p.y);
+  // падает в пропасть — уменьшается, будто улетает в глубину
+  if (s.falling) {
+    const d = p.y - s.terrain.y(s.falling.x + s.falling.w);
+    const k = Math.max(0.12, 1 - d / 520);
+    ctx.translate(0, -34);
+    ctx.scale(k, k);
+    ctx.translate(0, 34);
+    ctx.globalAlpha = Math.min(1, k * 2.2);
+  }
   // какой кадр нужен: упал — лежит, в воздухе крутит сальто — сальто, иначе — прыжок, на земле — езда
   const anim = s.knocked ? "fall" : p.grounded ? "ride" : p.angVel < -2 ? "spin" : "jump";
   const sprite = heroFrame(c.id, s.time, anim);
@@ -1000,16 +1011,11 @@ function chasmFaces(s: RunState, a: number, w: number, bottom: number) {
   const b = a + w;
   const ya = T.y(a);
   const yb = T.y(b);
-  const conv = Math.min(w * 0.3, 110);
   const seedA = a * 0.013;
   const seedB = b * 0.017;
-  // стенка на глубине d от края: dir = 1 — левая (уходит вправо), -1 — правая
-  const face = (x: number, d: number, dir: number, sd: number) => {
-    const undercut = -9 * Math.sin((Math.min(d, 70) / 70) * Math.PI); // край подмыт снизу
-    const narrow = conv * (1 - Math.exp(-d / 210));
-    const noise = 8 * Math.sin(d / 37 + sd * 7) + 4 * Math.sin(d / 11 + sd * 13) + 2 * Math.sin(d / 5 + sd * 3);
-    return x + dir * (undercut + narrow + noise);
-  };
+  const ch = { x: a, w, drop: 0 };
+  // стенка на глубине d от края: dir = 1 — левая (уходит вправо), -1 — правая (форма — в terrain.ts)
+  const face = (_x: number, d: number, dir: number, _sd?: number) => chasmWallX(ch, d, dir === 1 ? 1 : -1);
   const depth = (y0: number) => Math.max(60, bottom + 60 - y0);
   const path = (x: number, y0: number, dir: number, sd: number) => {
     const pts: [number, number][] = [];
