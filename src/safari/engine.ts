@@ -48,6 +48,13 @@ export const PHYS = {
   honeyBounce: 900,
   /** после отскока от мёда — не медленнее этого по горизонтали, px/с (иначе прыгаешь на месте) */
   honeyBounceVx: 380,
+  /** сироп: разгон, пока едешь по нему, px/с²; до какой доли сверх maxSpeed можно разогнаться;
+      сколько секунд после сиропа скорость не сходит */
+  syrupAccel: 1100,
+  syrupMax: 1.55,
+  syrupHold: 1.2,
+  /** мгновенный толчок при въезде на сироп, px/с */
+  syrupKick: 160,
   /** трамплин: дополнительный толчок вверх на краю, px/с */
   rampBoost: 240,
   /** отскок от камня сверху: вертикальная скорость вверх, px/с, и прибавка к скорости */
@@ -140,6 +147,13 @@ export interface Honey {
   level: number;
 }
 
+/** Сиропное облачко: висит над склоном в точке x, из него льётся струйка розового сиропа,
+    который стекает по земле вниз на len px. Проехал по сиропу — сильный разгон */
+export interface Syrup {
+  x: number;
+  len: number;
+}
+
 export interface RunStats {
   distance: number;
   flips: number;
@@ -157,6 +171,7 @@ export type SafariEvent =
   | { t: "jump" }
   | { t: "ramp" }
   | { t: "sticky" }
+  | { t: "syrup" }
   | { t: "honey"; points: number; combo: number; flips: number }
   | { t: "steep" }
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
@@ -182,6 +197,11 @@ export interface RunState {
   rocks: Rock[];
   ramps: Ramp[];
   honey: Honey[];
+  syrups: Syrup[];
+  /** начало сиропа, на который уже въехали */
+  syrupSeen: number;
+  /** сколько ещё секунд держится разгон после сиропа */
+  boost: number;
   /** начало лужи, в которую уже въехали (чтобы надпись была один раз) */
   honeySeen: number;
   /** до какого x уже расставлены монетки и камни */
@@ -230,6 +250,9 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     rocks: [],
     ramps: [],
     honey: [],
+    syrups: [],
+    syrupSeen: -1,
+    boost: 0,
     honeySeen: -1,
     genX: 600,
     rand: rng(seed ^ 0x5bd1e995),
@@ -288,7 +311,17 @@ function generate(s: RunState, until: number) {
           s.coins.push({ x: cx, y: T.y(cx) - lift, taken: false });
         }
       s.genX += len + 800 + r() * 500;
-    } else if (x > 1500 && roll < 0.53) {
+    } else if (x > 1500 && roll < 0.22) {
+      // сиропное облачко: сироп стекает по склону, над ним — дорожка монеток
+      const len = 240 + r() * 200;
+      s.syrups.push({ x, len });
+      if (!s.zen)
+        for (let i = 0; i < 7; i++) {
+          const cx = x + 40 + (i * (len - 60)) / 6;
+          s.coins.push({ x: cx, y: T.y(cx) - 30, taken: false });
+        }
+      s.genX += len + 500 + r() * 500;
+    } else if (x > 1500 && roll < 0.56) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
       s.rocks.push({ x, h, done: false });
@@ -352,6 +385,11 @@ const rampAt = (s: RunState, x: number) => {
   return null;
 };
 
+export const syrupAt = (s: RunState, x: number) => {
+  for (const y of s.syrups) if (x >= y.x && x <= y.x + y.len) return y;
+  return null;
+};
+
 export const honeyAt = (s: RunState, x: number) => {
   for (const h of s.honey) if (x >= h.x && x <= h.x + h.len) return h;
   return null;
@@ -399,6 +437,7 @@ export function step(s: RunState, input: Input) {
   s.time += dt;
   p.hold = input.down ? p.hold + dt : 0;
   if (s.power > 0) s.power = Math.max(0, s.power - dt);
+  if (s.boost > 0) s.boost = Math.max(0, s.boost - dt);
 
   // лавина идёт всегда (кроме дзена)
   if (!s.zen) {
@@ -436,10 +475,24 @@ export function step(s: RunState, input: Input) {
   if (p.grounded) {
     const slope = groundSlope(s, p.x);
     const th = Math.atan(slope);
-    p.speed += (PHYS.slopePush * Math.sin(th) - PHYS.drag * p.speed * p.speed) * dt;
+    // пока держится разгон от сиропа, сопротивление почти не действует — скорость не тает
+    const drag = PHYS.drag * (s.boost > 0 ? 0.25 : 1);
+    p.speed += (PHYS.slopePush * Math.sin(th) - drag * p.speed * p.speed) * dt;
     // сверх предела (после трюков) скорость не обрезается разом, а плавно сходит за ~1 с —
     // иначе ускорение за сальто пропадало бы на первом же шаге после приземления
-    if (p.speed > maxSpeed) p.speed -= (p.speed - maxSpeed) * Math.min(1, PHYS.overSpeedFade * dt);
+    const syrup = syrupAt(s, p.x);
+    if (syrup) {
+      // сироп: скользко и сладко — сильный разгон сверх обычного предела
+      if (syrup.x !== s.syrupSeen) {
+        s.syrupSeen = syrup.x;
+        p.speed += PHYS.syrupKick;
+        s.events.push({ t: "syrup" });
+      }
+      p.speed = Math.min(maxSpeed * PHYS.syrupMax, p.speed + PHYS.syrupAccel * dt);
+      s.boost = PHYS.syrupHold;
+    }
+    // после сиропа разгон держится syrupHold секунд, потом сходит как обычно
+    if (p.speed > maxSpeed && s.boost <= 0) p.speed -= (p.speed - maxSpeed) * Math.min(1, PHYS.overSpeedFade * dt);
     const honey = honeyAt(s, p.x);
     if (honey) {
       // мёд липнет: скорость быстро тает, но не до нуля
@@ -605,11 +658,12 @@ export function step(s: RunState, input: Input) {
 
   // впереди — новые монетки и камни, позади — уборка
   generate(s, p.x + 2600);
-  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30) {
+  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30 || s.syrups.length > 30) {
     s.coins = s.coins.filter((c) => c.x > p.x - 800);
     s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
     s.ramps = s.ramps.filter((r) => r.x + r.len > p.x - 800);
     s.honey = s.honey.filter((h) => h.x + h.len > p.x - 800);
+    s.syrups = s.syrups.filter((y) => y.x + y.len > p.x - 800);
   }
 }
 
