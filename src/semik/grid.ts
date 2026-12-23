@@ -55,14 +55,13 @@ export function emptyRegions(g: Grid): Region[] {
 
 /**
  * Что оказалось внутри контура (дорожка и сад — стенки).
- * Области, не касающиеся края поля, — всегда внутри. Если дорожка отрезала кусок
- * у самого края, расцветает меньшая часть, а бóльшая остаётся снаружи.
+ * Область, которая не касается края поля, окружена со всех сторон — она всегда внутри,
+ * даже если осталась единственной (обвели поляну по периметру).
+ * Из областей у края снаружи остаётся самая большая, остальные расцветают.
  */
 export function enclosed(g: Grid): number[] {
   const regions = emptyRegions(g);
-  if (regions.length < 2) return [];
-  const edge = regions.filter((r) => r.edge);
-  const pool = edge.length ? edge : regions;
-  const outside = pool.reduce((a, b) => (b.cells.length > a.cells.length ? b : a));
+  let outside: Region | null = null;
+  for (const r of regions) if (r.edge && (!outside || r.cells.length > outside.cells.length)) outside = r;
   return regions.filter((r) => r !== outside).flatMap((r) => r.cells);
 }
