@@ -188,7 +188,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.drawImage(L.canvas, 0, 0);
   ctx.restore();
 
-  drawRays(ctx, env, s.time);
+  drawRays(ctx, env, s.time, look.cam.x);
   drawRain(ctx, s, look, env, dt);
 
   // всплывающие надписи — поверх всего и не темнеют ночью
@@ -1754,35 +1754,86 @@ function drawSky(ctx: CanvasRenderingContext2D, look: Look, env: Env, t: number)
   }
 }
 
-/** лучи солнца: мягкие полосы света веером от солнца, медленно колышутся.
-    Сильнее утром и вечером, когда солнце низко; в дождь гаснут */
-function drawRays(ctx: CanvasRenderingContext2D, env: Env, t: number) {
+/* ---------- лучи света ----------
+   Как в лесу у «Реймана»: широкие мягкие полосы света падают сверху наискосок, почти
+   параллельно, из-за края экрана — а не веером из точки. Наклон — от солнца: солнце справа —
+   лучи идут вниз-влево, и наоборот. Края у полос размытые, книзу полосы гаснут, сами они
+   медленно плывут и «дышат». Плюс лёгкая дымка у верхнего края со стороны солнца.
+   Днём видны всегда (источник — небо за кадром), к ночи и в дождь гаснут. */
+
+const RAY_COUNT = 7;
+/** заготовка одной полосы: мягкая по краям, яркая вверху и гаснущая книзу. Рисуется один раз на цвет */
+const raySprites = new Map<string, HTMLCanvasElement>();
+function raySprite(color: string) {
+  let c = raySprites.get(color);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = 96;
+  c.height = 512;
+  const g = c.getContext("2d")!;
+  // поперёк — мягкий «колокол»
+  const across = g.createLinearGradient(0, 0, c.width, 0);
+  across.addColorStop(0, color + "00");
+  across.addColorStop(0.25, color + "66");
+  across.addColorStop(0.5, color + "ff");
+  across.addColorStop(0.75, color + "66");
+  across.addColorStop(1, color + "00");
+  g.fillStyle = across;
+  g.fillRect(0, 0, c.width, c.height);
+  // вдоль — сверху ярко, книзу на нет
+  g.globalCompositeOperation = "destination-in";
+  const along = g.createLinearGradient(0, 0, 0, c.height);
+  along.addColorStop(0, "rgba(0,0,0,.85)");
+  along.addColorStop(0.15, "rgba(0,0,0,1)");
+  along.addColorStop(0.6, "rgba(0,0,0,.45)");
+  along.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = along;
+  g.fillRect(0, 0, c.width, c.height);
+  raySprites.set(color, c);
+  return c;
+}
+
+function drawRays(ctx: CanvasRenderingContext2D, env: Env, t: number, camX: number) {
   const { sun } = env;
-  // когда солнце совсем низко и спряталось за горы и склон — лучей нет
-  const above = Math.min(1, Math.max(0, (390 - sun.y) / 130));
-  const a = sun.vis * (0.35 + 0.65 * sun.low) * 0.55 * above;
+  // днём — всегда (небо за кадром светит), утром и вечером — гуще; ночью и в дождь — нет
+  const day = Math.min(1, sun.vis * 1.4);
+  const a = day * (0.6 + 0.4 * sun.low) * 0.75;
   if (a < 0.02) return;
+  // цвет — от солнца: днём тёплый белый, на закате — золотой (несколько ступеней, чтобы не пересоздавать заготовки)
+  const step = Math.round(sun.low * 4) / 4;
+  const color = mixRgb("#fff3d8", "#ffc27a", step);
+  const sprite = raySprite(color);
+  // наклон: солнце справа — лучи вниз-влево; ближе к краю неба — сильнее
+  const side = (sun.x - VIEW_W / 2) / (VIEW_W / 2);
+  const tilt = -Math.sign(side || 1) * (0.32 + 0.28 * Math.min(1, Math.abs(side)));
+  const ang = Math.atan(tilt);
+  const H = VIEW_H * 1.35;
+
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  const R = 900;
-  const beams = 9;
-  for (let i = 0; i < beams; i++) {
-    // лучи смотрят вниз и в стороны от солнца
-    const base = Math.PI * (0.2 + (0.6 * i) / (beams - 1));
-    const ang = base + Math.sin(t * 0.13 + i * 1.7) * 0.05;
-    const w = 0.035 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.21 + i * 2.3));
-    const g = ctx.createRadialGradient(sun.x, sun.y, 20, sun.x, sun.y, R);
-    const k = a * (0.6 + 0.4 * Math.sin(t * 0.3 + i));
-    g.addColorStop(0, `rgba(255, 236, 200, ${0.22 * k})`);
-    g.addColorStop(0.5, `rgba(255, 226, 190, ${0.1 * k})`);
-    g.addColorStop(1, "rgba(255, 220, 180, 0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(sun.x, sun.y);
-    ctx.lineTo(sun.x + Math.cos(ang - w) * R, sun.y + Math.sin(ang - w) * R);
-    ctx.lineTo(sun.x + Math.cos(ang + w) * R, sun.y + Math.sin(ang + w) * R);
-    ctx.closePath();
-    ctx.fill();
+
+  // дымка у верхнего края со стороны солнца
+  const hx = Math.max(-100, Math.min(VIEW_W + 100, sun.x));
+  const haze = ctx.createRadialGradient(hx, -40, 20, hx, -40, VIEW_W * 0.75);
+  haze.addColorStop(0, color + "50");
+  haze.addColorStop(1, color + "00");
+  ctx.globalAlpha = a;
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  for (let i = 0; i < RAY_COUNT; i++) {
+    const seed = i * 2.399;
+    // лучи плывут очень медленно и чуть-чуть сдвигаются с камерой — будто они далеко
+    const span = VIEW_W + 500;
+    const x = ((((i + 0.5) / RAY_COUNT) * span + Math.sin(t * 0.05 + seed) * 60 - camX * 0.04) % span + span) % span - 250;
+    const w = 70 + 150 * (0.5 + 0.5 * Math.sin(seed * 3.1)) + 30 * Math.sin(t * 0.17 + seed);
+    const k = 0.55 + 0.45 * Math.sin(t * 0.23 + seed * 1.7);
+    ctx.globalAlpha = a * k * (0.35 + 0.3 * Math.sin(seed * 5.3) ** 2);
+    ctx.save();
+    ctx.translate(x, -30);
+    ctx.rotate(-ang);
+    ctx.drawImage(sprite, -w / 2, 0, w, H);
+    ctx.restore();
   }
   ctx.restore();
 }
