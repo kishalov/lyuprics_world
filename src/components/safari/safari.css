@@ -123,14 +123,14 @@
 .safari-shop .safari-cards { margin-top: 6px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .safari-shop .safari-cards li { padding: 10px 12px; }
 
-/* ---------- полный экран (телефоны и планшеты) ----------
-   Игра растягивается на весь экран. Если телефон держат вертикально и браузер не дал
-   повернуть экран сам (iPhone), игра поворачивается на 90° и занимает экран вдоль. */
+/* ---------- полный экран ----------
+   Везде: игра растягивается на весь экран. Только на телефонах и планшетах (.is-touch): если устройство держат
+   вертикально и браузер не дал повернуть экран сам (iPhone), игра поворачивается на 90° и занимает экран вдоль. */
 html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behavior: none; }
 .safari.is-full { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; margin: 0; max-width: none; background: #1c1917; }
 .safari.is-full .safari-screen { width: min(100vw, 100dvh * 16 / 9); border: 0; border-radius: 0; box-shadow: none; }
 @media (orientation: portrait) {
-  .safari.is-full .safari-screen { position: absolute; left: 50%; top: 50%; width: min(100dvh, 100vw * 16 / 9); transform: translate(-50%, -50%) rotate(90deg); }
+  .safari.is-full.is-touch .safari-screen { position: absolute; left: 50%; top: 50%; width: min(100dvh, 100vw * 16 / 9); transform: translate(-50%, -50%) rotate(90deg); }
 }
 
 /* меню и магазин подстраиваются под ширину самой игры (а не окна) — так и в полном экране, и в узкой колонке */

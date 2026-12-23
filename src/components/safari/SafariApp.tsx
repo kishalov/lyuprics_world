@@ -50,7 +50,7 @@ export default function SafariApp() {
   const [view, setView] = useState<View>("main");
   const [shopTab, setShopTab] = useState<ShopTab>("buffs");
   const viewRef = useRef<View>("main");
-  /** полноэкранный режим (только телефоны и планшеты) */
+  /** полноэкранный режим — везде; поворот экрана — только на телефонах и планшетах (touch) */
   const root = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [touch, setTouch] = useState(false);
@@ -391,10 +391,12 @@ export default function SafariApp() {
         if (el?.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
         else await el?.webkitRequestFullscreen?.();
       } catch {}
-      // разворот в альбомную ориентацию; если браузер не даёт — игра повернётся сама (см. safari.css)
-      try {
-        await orient?.lock?.("landscape");
-      } catch {}
+      // разворот в альбомную ориентацию — только на телефонах и планшетах;
+      // если браузер не даёт — игра повернётся сама (см. safari.css)
+      if (touch)
+        try {
+          await orient?.lock?.("landscape");
+        } catch {}
     } else {
       setFull(false);
       try {
@@ -459,7 +461,7 @@ export default function SafariApp() {
   );
 
   return (
-    <div ref={root} className={`game safari${full ? " is-full" : ""}`}>
+    <div ref={root} className={`game safari${full ? " is-full" : ""}${touch ? " is-touch" : ""}`}>
       <div
         className="safari-screen"
         onPointerDown={(e) => {
@@ -476,13 +478,11 @@ export default function SafariApp() {
       >
         <canvas ref={canvas} className="safari-canvas" aria-label="Склон Земель Ыш" />
 
-        {/* кнопки в углу: полный экран (телефоны и планшеты), звук, пауза */}
+        {/* кнопки в углу: полный экран, звук, пауза */}
         <div className="safari-corner">
-          {touch && (
-            <button className="safari-icon" aria-label={full ? "Выйти из полного экрана" : "Во весь экран"} title={full ? "Свернуть" : "Во весь экран"} onClick={toggleFull}>
-              <FullIcon on={full} />
-            </button>
-          )}
+          <button className="safari-icon" aria-label={full ? "Выйти из полного экрана" : "Во весь экран"} title={full ? "Свернуть" : "Во весь экран"} onClick={toggleFull}>
+            <FullIcon on={full} />
+          </button>
           <button
             className="safari-icon"
             aria-label={save.sound ? "Выключить звук" : "Включить звук"}
@@ -504,7 +504,7 @@ export default function SafariApp() {
         {inRun ? (
           <>
             {!zen && (
-              <div className={`safari-hud${touch ? " wide-corner" : ""}`}>
+              <div className="safari-hud wide-corner">
                 <span className="hud-score">{fmt(hud.score)}</span>
                 <span className="hud-right">
                   <span>
