@@ -1873,3 +1873,17 @@ function layerFor(ctx: CanvasRenderingContext2D) {
 
 /** сколько сейчас дождя (0…1) — для звука */
 export const rainLevel = (look: Look) => look.env.rain;
+
+/** новый забег продолжает то же время суток и ту же погоду, что были в конце прошлого:
+    у нового забега своё время с нуля, поэтому всё пересчитываем относительно него */
+export function carryEnv(from: Look, fromTime: number, to: Look) {
+  const a = from.env;
+  const b = to.env;
+  b.phase0 = (((a.phase0 + fromTime / DAY_LENGTH) % 1) + 1) % 1;
+  b.rain = a.rain;
+  b.rainTarget = a.rainTarget;
+  b.rainEnd = Math.max(0, a.rainEnd - fromTime);
+  b.nextCheck = Math.max(5, a.nextCheck - fromTime);
+  b.drops = a.drops;
+}
+

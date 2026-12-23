@@ -245,7 +245,7 @@ export interface RunState {
   /** пропасть, в которую герой сейчас падает (уже не долетит) */
   falling: Chasm | null;
   /** чем закончился забег */
-  end?: "avalanche" | "chasm";
+  end?: "avalanche" | "chasm" | "quit";
   /** сколько секунд ещё действуют магнит и пёрышко */
   magnet: number;
   feather: number;
