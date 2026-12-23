@@ -675,6 +675,15 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   drawBoard(ctx, getBoard(s.board), c.board, s.time);
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
+  // нарисованный герой: кадр анимации стоит ступнями на доске
+  const sprite = heroFrame(c.id, s.time);
+  if (sprite) {
+    const k = 1 / ART_SCALE;
+    ctx.drawImage(sprite.img, -sprite.img.width * k * 0.5, -7 - sprite.feet * k, sprite.img.width * k, sprite.img.height * k);
+    drawShield(ctx, s);
+    ctx.restore();
+    return;
+  }
   // ножки
   ctx.beginPath();
   ctx.moveTo(-7, -7);
@@ -705,17 +714,46 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   ctx.lineWidth = 5;
   ctx.strokeStyle = s.power > 0 ? "#f2b33d" : "#e0604f";
   ctx.stroke();
-  // щит — светящийся пузырь вокруг
-  if (s.buffs.shield) {
-    ctx.beginPath();
-    ctx.arc(0, -32, 42, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "rgba(140, 197, 221, .9)";
-    ctx.fillStyle = "rgba(140, 197, 221, .15)";
-    ctx.fill();
-    ctx.stroke();
-  }
+  drawShield(ctx, s);
   ctx.restore();
+}
+
+/** щит — светящийся пузырь вокруг героя */
+function drawShield(ctx: CanvasRenderingContext2D, s: RunState) {
+  if (!s.buffs.shield) return;
+  ctx.beginPath();
+  ctx.arc(0, -34, 46, 0, Math.PI * 2);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(140, 197, 221, .9)";
+  ctx.fillStyle = "rgba(140, 197, 221, .15)";
+  ctx.fill();
+  ctx.stroke();
+}
+
+/* ---------- нарисованные герои ----------
+   Кадры 288×288 (×3) в public/game/safari/heroes/<id>/<анимация>-N.png.
+   feet — на какой высоте в картинке подошвы (px сверху): этой линией герой встаёт на верх доски.
+   Пока у героя нет кадров, он рисуется фигурками. */
+
+const HERO_ART: Record<string, { feet: number; fps: number; ride: number }> = {
+  pupo: { feet: 257, fps: 8, ride: 4 },
+};
+const heroImgs: Record<string, HTMLImageElement[]> = {};
+
+function heroFrame(id: string, t: number) {
+  const a = HERO_ART[id];
+  if (!a || typeof window === "undefined") return null;
+  let frames = heroImgs[id];
+  if (!frames) {
+    frames = heroImgs[id] = [];
+    for (let i = 1; i <= a.ride; i++) {
+      const img = new Image();
+      img.src = `/game/safari/heroes/${id}/ride-${i}.png`;
+      frames.push(img);
+    }
+  }
+  if (!frames.every((f) => f.complete && f.naturalWidth)) return null;
+  return { img: frames[Math.floor(t * a.fps) % frames.length], feet: a.feet };
 }
 
 const SYRUP = "#f27fb2";
