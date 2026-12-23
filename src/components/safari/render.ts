@@ -1368,7 +1368,7 @@ const ART_SCALE = 3;
 const EDGE_LINE = 10;
 const EDGE_SLICE = 16; // ширина столбика в px картинки
 
-const DECO_KINDS = ["grass", "bush", "flower"] as const;
+const DECO_KINDS = ["grass", "grass-2", "bush", "bush-2", "flower", "tulip", "daisy", "lupine", "swirls", "buds"] as const;
 type DecoKind = (typeof DECO_KINDS)[number];
 const art: { grass?: HTMLImageElement; edge?: HTMLImageElement; loading?: boolean; deco: Partial<Record<DecoKind, HTMLImageElement>> } = { deco: {} };
 const patterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();
@@ -1443,9 +1443,19 @@ const DECO_CELL = 70;
 const DECO_CHANCE = 0.5;
 /** вероятность каждого вида (в сумме 1) и насколько сильно гнётся */
 const DECO_MIX: { kind: DecoKind; p: number; bend: number }[] = [
-  { kind: "grass", p: 0.45, bend: 1 },
-  { kind: "bush", p: 0.3, bend: 0.35 },
-  { kind: "flower", p: 0.25, bend: 0.8 },
+  // травы — чаще всего, гнутся сильнее всех
+  { kind: "grass", p: 0.18, bend: 1 },
+  { kind: "grass-2", p: 0.17, bend: 1 },
+  // кусты — плотные, почти не гнутся
+  { kind: "bush", p: 0.12, bend: 0.35 },
+  { kind: "bush-2", p: 0.11, bend: 0.35 },
+  // цветы — на тонких стеблях, качаются заметно
+  { kind: "flower", p: 0.07, bend: 0.8 },
+  { kind: "tulip", p: 0.07, bend: 0.8 },
+  { kind: "daisy", p: 0.07, bend: 0.85 },
+  { kind: "lupine", p: 0.07, bend: 0.7 },
+  { kind: "swirls", p: 0.07, bend: 0.8 },
+  { kind: "buds", p: 0.07, bend: 0.6 },
 ];
 const DECO_STRIP = 6; // высота полоски в px картинки
 
