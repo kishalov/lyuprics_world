@@ -238,50 +238,58 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   }
   ctx.lineTo(x1, bottom);
   ctx.closePath();
-  // травяной склон: сверху светлая трава, вглубь — темнее
-  const g = ctx.createLinearGradient(0, cam.y, 0, bottom);
-  g.addColorStop(0, "#a9d387");
-  g.addColorStop(1, "#6f9e58");
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.beginPath();
-  let pen = false;
-  for (let x = x0; x <= x1; x += 6) {
-    const c = s.terrain.chasmAt(x);
-    if (c && x > c.x && x < c.x + c.w) {
-      // край пропасти — ровно в точке обрыва
-      if (pen) ctx.lineTo(c.x, s.terrain.y(c.x));
-      pen = false;
-      continue;
+  const art = groundArt(ctx);
+  if (art) {
+    // нарисованная земля: заливка — бесшовной текстурой, по линии склона — изогнутая полоса кромки
+    ctx.fillStyle = art.fill;
+    ctx.fill();
+    drawEdge(ctx, s, art.edge, x0, x1);
+  } else {
+    // травяной склон: сверху светлая трава, вглубь — темнее
+    const g = ctx.createLinearGradient(0, cam.y, 0, bottom);
+    g.addColorStop(0, "#a9d387");
+    g.addColorStop(1, "#6f9e58");
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.beginPath();
+    let pen = false;
+    for (let x = x0; x <= x1; x += 6) {
+      const c = s.terrain.chasmAt(x);
+      if (c && x > c.x && x < c.x + c.w) {
+        // край пропасти — ровно в точке обрыва
+        if (pen) ctx.lineTo(c.x, s.terrain.y(c.x));
+        pen = false;
+        continue;
+      }
+      if (!pen) {
+        const c0 = s.terrain.chasmAt(x - 6);
+        if (c0 && x - 6 < c0.x + c0.w) ctx.moveTo(c0.x + c0.w, s.terrain.y(c0.x + c0.w));
+        else ctx.moveTo(x, s.terrain.y(x));
+        if (c0) ctx.lineTo(x, s.terrain.y(x));
+        pen = true;
+      } else ctx.lineTo(x, s.terrain.y(x));
     }
-    if (!pen) {
-      const c0 = s.terrain.chasmAt(x - 6);
-      if (c0 && x - 6 < c0.x + c0.w) ctx.moveTo(c0.x + c0.w, s.terrain.y(c0.x + c0.w));
-      else ctx.moveTo(x, s.terrain.y(x));
-      if (c0) ctx.lineTo(x, s.terrain.y(x));
-      pen = true;
-    } else ctx.lineTo(x, s.terrain.y(x));
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    // травинки вдоль края склона (стоят на месте в мире, поэтому видно движение)
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#4f7f3c";
+    ctx.beginPath();
+    for (let x = Math.ceil(x0 / 23) * 23; x <= x1; x += 23) {
+      const k = Math.sin(x * 12.9898) * 43758.5453;
+      const r = k - Math.floor(k);
+      if (r < 0.45) continue;
+      if (chasmAt(s, x - 6) || chasmAt(s, x + 6)) continue;
+      const gy = s.terrain.y(x);
+      const h = 6 + r * 8;
+      ctx.moveTo(x - 3, gy + 1);
+      ctx.lineTo(x - 5, gy - h);
+      ctx.moveTo(x + 2, gy + 1);
+      ctx.lineTo(x + 4, gy - h * 0.8);
+    }
+    ctx.stroke();
   }
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  // травинки вдоль края склона (стоят на месте в мире, поэтому видно движение)
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = "#4f7f3c";
-  ctx.beginPath();
-  for (let x = Math.ceil(x0 / 23) * 23; x <= x1; x += 23) {
-    const k = Math.sin(x * 12.9898) * 43758.5453;
-    const r = k - Math.floor(k);
-    if (r < 0.45) continue;
-    if (chasmAt(s, x - 6) || chasmAt(s, x + 6)) continue;
-    const gy = s.terrain.y(x);
-    const h = 6 + r * 8;
-    ctx.moveTo(x - 3, gy + 1);
-    ctx.lineTo(x - 5, gy - h);
-    ctx.moveTo(x + 2, gy + 1);
-    ctx.lineTo(x + 4, gy - h * 0.8);
-  }
-  ctx.stroke();
 
   // пропасти: тёмная расщелина с земляными стенками
   for (const c of s.chasms) {
@@ -1272,4 +1280,72 @@ export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, own: string, 
   ctx.strokeStyle = INK;
   ctx.stroke();
   ctx.restore();
+}
+
+/* ---------- нарисованная земля ----------
+   Картинки в масштабе ×3: 3 px картинки = 1 px мира.
+   grass.png 512×512 — бесшовная заливка под линией склона (повторяется по миру).
+   edge.png 512×96 — бесшовная полоса кромки: линия склона в ней на высоте EDGE_LINE px сверху;
+   код режет полосу на узкие столбики и сдвигает каждый по склону (наклон «сдвигом»,
+   а не поворотом — так между столбиками не бывает щелей). Пока картинки не загрузились — рисуем кодом. */
+
+const ART_SCALE = 3;
+const EDGE_LINE = 10;
+const EDGE_SLICE = 16; // ширина столбика в px картинки
+
+const art: { grass?: HTMLImageElement; edge?: HTMLImageElement; loading?: boolean } = {};
+const patterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();
+
+function loadArt() {
+  if (art.loading || typeof window === "undefined") return;
+  art.loading = true;
+  const load = (src: string, key: "grass" | "edge") => {
+    const img = new Image();
+    img.onload = () => (art[key] = img);
+    img.src = src;
+  };
+  load("/game/safari/grass.png", "grass");
+  load("/game/safari/edge.png", "edge");
+}
+
+function groundArt(ctx: CanvasRenderingContext2D) {
+  loadArt();
+  if (!art.grass || !art.edge) return null;
+  let fill = patterns.get(ctx);
+  if (!fill) {
+    fill = ctx.createPattern(art.grass, "repeat")!;
+    fill.setTransform(new DOMMatrix().scale(1 / ART_SCALE));
+    patterns.set(ctx, fill);
+  }
+  return { fill, edge: art.edge };
+}
+
+function drawEdge(ctx: CanvasRenderingContext2D, s: RunState, edge: HTMLImageElement, x0: number, x1: number) {
+  const T = s.terrain;
+  const W = EDGE_SLICE / ART_SCALE;
+  const H = edge.height / ART_SCALE;
+  const per = Math.round(edge.width / EDGE_SLICE); // столбиков на одну картинку
+  // считаем столбики целыми номерами: так кусок картинки всегда берётся целиком, без щелей на стыках
+  for (let n = Math.floor(x0 / W); n * W < x1; n++) {
+    const x = n * W;
+    let xs = x;
+    let xe = x + W;
+    // у пропасти кромка обрывается ровно на краях
+    const c = T.chasmAt(x + W / 2, W);
+    if (c && xe > c.x && xs < c.x + c.w) {
+      if (xs < c.x) xe = c.x;
+      else if (xe > c.x + c.w) xs = c.x + c.w;
+      else continue;
+    }
+    if (xe - xs < 0.05) continue;
+    const ys = T.y(xs);
+    const k = (T.y(xe) - ys) / (xe - xs);
+    const u = (((n % per) + per) % per) * EDGE_SLICE + (xs - x) * ART_SCALE;
+    const sw = Math.min((xe - xs) * ART_SCALE, edge.width - u);
+    ctx.save();
+    ctx.transform(1, k, 0, 1, xs, ys);
+    // +0.35 px внахлёст, чтобы на стыках столбиков не просвечивало
+    ctx.drawImage(edge, u, 0, sw, edge.height, 0, -EDGE_LINE / ART_SCALE, sw / ART_SCALE + 0.35, H);
+    ctx.restore();
+  }
 }
