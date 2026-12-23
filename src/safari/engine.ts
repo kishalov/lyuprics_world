@@ -177,6 +177,23 @@ export const PICKUP = {
   reach: 40,
 };
 
+/** Пропасть: на участке от x до x + w земли нет. Не перепрыгнул — забег окончен */
+export interface Chasm {
+  x: number;
+  w: number;
+}
+
+/** настройки пропастей */
+export const CHASM = {
+  /** ширина, px */
+  wMin: 150,
+  wMax: 270,
+  /** насколько ниже края нужно провалиться, чтобы считалось падением, px */
+  fallDepth: 220,
+  /** если на дальний край прилетел ниже его на столько — это стенка, а не приземление, px */
+  wallGrace: 26,
+};
+
 export interface RunStats {
   distance: number;
   flips: number;
@@ -207,6 +224,7 @@ export type SafariEvent =
   | { t: "tap"; left: number }
   | { t: "getup" }
   | { t: "caught" }
+  | { t: "chasm"; saved: boolean }
   | { t: "power"; secs: number }
   | { t: "shield" }
   | { t: "tumble" };
@@ -223,6 +241,9 @@ export interface RunState {
   honey: Honey[];
   syrups: Syrup[];
   pickups: Pickup[];
+  chasms: Chasm[];
+  /** чем закончился забег */
+  end?: "avalanche" | "chasm";
   /** сколько секунд ещё действуют магнит и пёрышко */
   magnet: number;
   feather: number;
@@ -280,6 +301,7 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     honey: [],
     syrups: [],
     pickups: [],
+    chasms: [],
     magnet: 0,
     feather: 0,
     syrupSeen: -1,
@@ -357,7 +379,22 @@ function generate(s: RunState, until: number) {
       const kind: PickupKind = s.zen || r() < 0.5 ? "feather" : "magnet";
       s.pickups.push({ x, y: T.y(x) - 42, kind, taken: false });
       s.genX += 500 + r() * 400;
-    } else if (x > 1500 && roll < 0.58) {
+    } else if (x > 2500 && roll < 0.36) {
+      // пропасть: не на крутом спуске и не рядом с медовой впадиной
+      const w = CHASM.wMin + r() * (CHASM.wMax - CHASM.wMin);
+      if (T.steepAt(x - 300) || T.steepAt(x + w + 300) || T.basinAt(x + w, 500)) {
+        s.genX += 300;
+        continue;
+      }
+      s.chasms.push({ x, w });
+      // дуга монеток над пропастью — подсказывает прыжок
+      if (!s.zen)
+        for (let i = 0; i < 7; i++) {
+          const cx = x - 60 + ((w + 120) * i) / 6;
+          s.coins.push({ x: cx, y: T.y(cx) - 50 - Math.sin((i / 6) * Math.PI) * 70, taken: false });
+        }
+      s.genX += w + 700 + r() * 500;
+    } else if (x > 1500 && roll < 0.6) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
       s.rocks.push({ x, h, done: false });
@@ -426,6 +463,11 @@ export const syrupAt = (s: RunState, x: number) => {
   return null;
 };
 
+export const chasmAt = (s: RunState, x: number) => {
+  for (const c of s.chasms) if (x > c.x && x < c.x + c.w) return c;
+  return null;
+};
+
 export const honeyAt = (s: RunState, x: number) => {
   for (const h of s.honey) if (x >= h.x && x <= h.x + h.len) return h;
   return null;
@@ -433,6 +475,8 @@ export const honeyAt = (s: RunState, x: number) => {
 
 /** высота поверхности, по которой едем: склон или трамплин на нём */
 export function groundY(s: RunState, x: number) {
+  // в пропасти земли нет
+  if (chasmAt(s, x)) return s.terrain.y(x) + 100000;
   const r = rampAt(s, x);
   const base = s.terrain.y(x);
   const h = honeyAt(s, x);
@@ -491,6 +535,7 @@ export function step(s: RunState, input: Input) {
     av.x = Math.max(av.x + av.speed * dt, p.x - AVALANCHE.maxGap);
     if (av.x >= p.x) {
       s.over = true;
+      s.end = "avalanche";
       s.events.push({ t: "caught" });
       return;
     }
@@ -585,6 +630,20 @@ export function step(s: RunState, input: Input) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.airTime += dt;
+    // пропасть: долетел до дальнего края слишком низко — стенка, отбрасывает назад
+    for (const c of s.chasms) {
+      const end = c.x + c.w;
+      if (prevX < end && p.x >= end && p.y > T.y(end) + CHASM.wallGrace) {
+        p.x = end - 1;
+        p.vx = -40;
+      }
+    }
+    // провалился глубоко в пропасть
+    const ch = chasmAt(s, p.x);
+    if (ch && p.y > T.y(ch.x) + CHASM.fallDepth) {
+      fellIn(s, ch);
+      return;
+    }
     // сальто — только если кнопку держат дольше короткого тапа
     const spinning = input.down && p.hold >= PHYS.holdToSpin;
     if (spinning) p.angVel = -spin;
@@ -707,12 +766,13 @@ export function step(s: RunState, input: Input) {
 
   // впереди — новые монетки и камни, позади — уборка
   generate(s, p.x + 2600);
-  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30 || s.syrups.length > 30 || s.pickups.length > 30) {
+  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30 || s.syrups.length > 30 || s.pickups.length > 30 || s.chasms.length > 30) {
     s.coins = s.coins.filter((c) => c.x > p.x - 800);
     s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
     s.ramps = s.ramps.filter((r) => r.x + r.len > p.x - 800);
     s.honey = s.honey.filter((h) => h.x + h.len > p.x - 800);
     s.syrups = s.syrups.filter((y) => y.x + y.len > p.x - 800);
+    s.chasms = s.chasms.filter((c) => c.x + c.w > p.x - 800);
     s.pickups = s.pickups.filter((b) => !b.taken && b.x > p.x - 800);
   }
 }
@@ -816,6 +876,32 @@ function land(s: RunState, gy: number, tolerance: number) {
 }
 
 /** падение: щит, дзен-кувырок или «лежит и тапает, чтобы встать» */
+/** упал в пропасть: в дзене и с Термоском — оказываешься на том краю, иначе конец забега */
+function fellIn(s: RunState, c: Chasm) {
+  const p = s.rider;
+  const saved = s.zen || s.buffs.shield;
+  if (!saved) {
+    s.over = true;
+    s.end = "chasm";
+    s.events.push({ t: "chasm", saved: false });
+    return;
+  }
+  if (!s.zen) {
+    s.buffs.shield = false;
+    s.events.push({ t: "shield" });
+  }
+  p.x = c.x + c.w + 30;
+  p.y = groundY(s, p.x);
+  p.grounded = true;
+  p.angle = Math.atan(groundSlope(s, p.x));
+  p.angVel = 0;
+  p.rot = 0;
+  p.speed = Math.max(PHYS.getUpSpeed + 60, p.speed * 0.5);
+  s.combo = 0;
+  s.comboTimer = 0;
+  s.events.push({ t: "chasm", saved: true });
+}
+
 function fall(s: RunState) {
   const p = s.rider;
   const recover = (ev: SafariEvent, keep: number) => {

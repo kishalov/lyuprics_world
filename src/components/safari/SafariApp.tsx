@@ -44,7 +44,7 @@ export default function SafariApp() {
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
   const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, magnet: 0, feather: 0, knocked: false, getUp: 0, danger: 0 });
-  const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean }) | null>(null);
+  const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean; end?: "avalanche" | "chasm" }) | null>(null);
 
   const canvas = useRef<HTMLCanvasElement>(null);
   const run = useRef<RunState | null>(null);
@@ -106,7 +106,7 @@ export default function SafariApp() {
     const used = { shield: took("shield") && !r.buffs.shield, magnet: took("magnet"), wind: took("wind") };
     const res = applyRun(s, r.stats, used, r.zen);
     setSave(res.save);
-    setResult({ ...res, score: r.stats.score, dist: r.stats.distance, coins: r.stats.coins, zen: r.zen });
+    setResult({ ...res, score: r.stats.score, dist: r.stats.distance, coins: r.stats.coins, zen: r.zen, end: r.end });
     lockUntil.current = Date.now() + OVER_LOCK_MS;
     setPhase("over");
   }, []);
@@ -171,6 +171,7 @@ export default function SafariApp() {
             }
             else if (e.t === "pickup")
               addPopup(lk, s, e.kind === "magnet" ? "Магнит!" : "Пёрышко!", e.kind === "magnet" ? "#d0434d" : "#8f7bbd", e.kind === "magnet" ? "монетки летят к вам" : "прыжки выше, падать мягче");
+            else if (e.t === "chasm" && e.saved && s.zen) addPopup(lk, s, "Уф, перелетели!", "#6b58a3");
             else if (e.t === "syrup") addPopup(lk, s, "Сироп!", "#d6458a", "разгон!");
             else if (e.t === "honey") {
               addSplash(lk, s, s.rider.x, 22 + Math.min(3, e.flips) * 4);
@@ -469,7 +470,7 @@ export default function SafariApp() {
           ) : (
             result && (
               <div className="safari-overlay">
-                <h2>{result.zen ? "Хорошо покатались" : "Лавина накрыла!"}</h2>
+                <h2>{result.zen ? "Хорошо покатались" : result.end === "chasm" ? "Упал в пропасть!" : "Лавина накрыла!"}</h2>
                 {!result.zen && (
                   <>
                     <p className="safari-big">{fmt(result.score)} очков</p>
