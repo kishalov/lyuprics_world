@@ -56,6 +56,8 @@ export interface Look {
   drops: { x: number; y: number; vx: number; vy: number; r: number; t: number }[];
   /** когда доска последний раз пустила волну на ходу */
   wakeT: number;
+  /** изгиб растений на ветру (пружинка у каждого): номер клетки → наклон и скорость */
+  deco: Map<number, { b: number; v: number }>;
 }
 
 interface Ridge {
@@ -88,6 +90,7 @@ export function newLook(seed: number): Look {
     ripples: [],
     drops: [],
     wakeT: 0,
+    deco: new Map(),
     ridges: [ridge(0.06, "#b9a7d6", 250, 90, true), ridge(0.16, "#9d8ac4", 320, 60), ridge(0.3, "#8fb07a", 395, 38)],
   };
 }
@@ -201,6 +204,9 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   const x0 = cam.x - 20;
   const x1 = cam.x + VIEW_W / z + 20;
   const bottom = cam.y + VIEW_H / z + 40;
+
+  // декор — трава, кусты, цветы — тоже ДО склона: корни уходят под землю
+  drawDeco(ctx, s, look, x0, x1, dt);
 
   // камни рисуются ДО склона: нижняя часть уходит под снег, и на неровном склоне
   // камень выглядит вкопанным, а не висящим или наложенным поверх
@@ -1293,7 +1299,9 @@ const ART_SCALE = 3;
 const EDGE_LINE = 10;
 const EDGE_SLICE = 16; // ширина столбика в px картинки
 
-const art: { grass?: HTMLImageElement; edge?: HTMLImageElement; loading?: boolean } = {};
+const DECO_KINDS = ["grass", "bush", "flower"] as const;
+type DecoKind = (typeof DECO_KINDS)[number];
+const art: { grass?: HTMLImageElement; edge?: HTMLImageElement; loading?: boolean; deco: Partial<Record<DecoKind, HTMLImageElement>> } = { deco: {} };
 const patterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();
 
 function loadArt() {
@@ -1306,6 +1314,11 @@ function loadArt() {
   };
   load("/game/safari/grass.png", "grass");
   load("/game/safari/edge.png", "edge");
+  for (const k of DECO_KINDS) {
+    const img = new Image();
+    img.onload = () => (art.deco[k] = img);
+    img.src = `/game/safari/deco/${k}.png`;
+  }
 }
 
 function groundArt(ctx: CanvasRenderingContext2D) {
@@ -1346,6 +1359,87 @@ function drawEdge(ctx: CanvasRenderingContext2D, s: RunState, edge: HTMLImageEle
     ctx.transform(1, k, 0, 1, xs, ys);
     // +0.35 px внахлёст, чтобы на стыках столбиков не просвечивало
     ctx.drawImage(edge, u, 0, sw, edge.height, 0, -EDGE_LINE / ART_SCALE, sw / ART_SCALE + 0.35, H);
+    ctx.restore();
+  }
+}
+
+/* ---------- декор: трава, кусты, цветы ----------
+   Картинки 288×288 (×3), точка опоры — середина нижнего края. Расставляются по склону
+   по клеткам DECO_CELL px: в каждой клетке псевдослучайно (от номера клетки и seed мира) решается,
+   есть ли растение, какое, где именно, какого размера и отражено ли. Мир один и тот же — и декор тот же.
+   Растения качаются на ветру: у каждого пружинка, которую тянут ровный ветер, бегущие порывы
+   и герой, проезжающий рядом. Изгиб рисуется полосками: чем выше полоска, тем сильнее сдвиг. */
+
+const DECO_CELL = 70;
+const DECO_CHANCE = 0.5;
+/** вероятность каждого вида (в сумме 1) и насколько сильно гнётся */
+const DECO_MIX: { kind: DecoKind; p: number; bend: number }[] = [
+  { kind: "grass", p: 0.45, bend: 1 },
+  { kind: "bush", p: 0.3, bend: 0.35 },
+  { kind: "flower", p: 0.25, bend: 0.8 },
+];
+const DECO_STRIP = 6; // высота полоски в px картинки
+
+function hash01(n: number, k: number) {
+  const v = Math.sin(n * 127.1 + k * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+function drawDeco(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: number, x1: number, dt: number) {
+  loadArt();
+  const T = s.terrain;
+  const p = s.rider;
+  const t = s.time;
+  const seed = T.seed % 997;
+  const first = Math.floor((x0 - 60) / DECO_CELL);
+  const last = Math.floor((x1 + 60) / DECO_CELL);
+  // клетки, ушедшие за левый край, забываем
+  for (const key of look.deco.keys()) if (key < first - 2) look.deco.delete(key);
+  for (let n = first; n <= last; n++) {
+    const id = n * 1.618 + seed;
+    if (hash01(id, 1) > DECO_CHANCE) continue;
+    const r = hash01(id, 2);
+    let acc = 0;
+    const mix = DECO_MIX.find((m) => (acc += m.p) >= r) || DECO_MIX[0];
+    const img = art.deco[mix.kind];
+    if (!img) continue;
+    const x = n * DECO_CELL + hash01(id, 3) * DECO_CELL;
+    if (x < 300) continue;
+    const scale = 0.75 + hash01(id, 4) * 0.3;
+    const flip = hash01(id, 5) < 0.5 ? -1 : 1;
+    const W = (img.width / ART_SCALE) * scale;
+    const H = (img.height / ART_SCALE) * scale;
+    // не у самого края пропасти, не в мёду и не на лепестке
+    if (T.chasmAt(x, W * 0.5 + 10)) continue;
+    if (s.honey.some((h) => x > h.x - W * 0.5 && x < h.x + h.len + W * 0.5)) continue;
+    if (s.ramps.some((rp) => x > rp.x - 20 && x < rp.x + rp.len + 10)) continue;
+
+    // ветер: ровное покачивание + порывы, бегущие по склону; герой рядом приминает растение
+    const phase = hash01(id, 6) * 6.28;
+    const gust = 0.5 + 0.5 * Math.sin(t * 0.9 - x * 0.0035);
+    let target = (0.05 + 0.1 * gust) * (0.6 + 0.4 * Math.sin(t * 2.3 + phase)) + 0.03 * Math.sin(t * 5.1 + phase * 2);
+    const near = Math.abs(x - p.x);
+    if (near < 50 && p.y > T.y(x) - H * 0.8) target += 0.45 * (1 - near / 50) * Math.sign(p.vx || 1);
+    target *= mix.bend;
+    let st = look.deco.get(n);
+    if (!st) look.deco.set(n, (st = { b: target, v: 0 }));
+    // пружинка: тянется к цели, немного перелетает и качается
+    st.v += ((target - st.b) * 55 - st.v * 5) * dt;
+    st.b += st.v * dt;
+
+    const gy = T.y(x) + 4 + Math.abs(T.slope(x)) * W * 0.35;
+    const rows = Math.ceil(img.height / DECO_STRIP);
+    const sh = (DECO_STRIP / ART_SCALE) * scale;
+    ctx.save();
+    ctx.translate(x, gy);
+    ctx.scale(flip, 1);
+    for (let i = 0; i < rows; i++) {
+      const sy = i * DECO_STRIP;
+      // доля высоты от корня: 0 — у земли, 1 — макушка
+      const f = 1 - (sy + DECO_STRIP / 2) / img.height;
+      const dx = st.b * flip * H * Math.pow(Math.max(0, f), 1.7);
+      ctx.drawImage(img, 0, sy, img.width, DECO_STRIP, -W / 2 + dx, -H + (sy / ART_SCALE) * scale, W, sh + 0.4);
+    }
     ctx.restore();
   }
 }
