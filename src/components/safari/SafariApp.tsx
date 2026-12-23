@@ -20,6 +20,11 @@ type Phase = "menu" | "play" | "paused" | "over";
 
 /** после падения столько мс кнопки не запускают новый забег — чтобы успеть посмотреть итоги */
 const OVER_LOCK_MS = 1000;
+/** в начале забега задания висят на экране, а время замедлено: сколько секунд и во сколько раз медленнее */
+const INTRO_SECS = 3;
+const INTRO_SLOW = 0.25;
+/** последние столько секунд замедление плавно уходит */
+const INTRO_EASE = 0.7;
 
 function Coin({ size = 20 }: { size?: number }) {
   return (
@@ -47,6 +52,9 @@ export default function SafariApp() {
   const input = useRef<Input>({ down: false, pressed: false });
   const phaseRef = useRef<Phase>("menu");
   const lockUntil = useRef(0);
+  /** сколько секунд ещё показывать задания в замедлении */
+  const introLeft = useRef(0);
+  const [intro, setIntro] = useState(false);
   const saveRef = useRef(save);
   useEffect(() => {
     saveRef.current = save;
@@ -84,6 +92,10 @@ export default function SafariApp() {
     look.current = newLook(run.current.terrain.seed);
     input.current = { down: false, pressed: false };
     setResult(null);
+    // задания в замедлении — только в обычном режиме и пока они есть
+    const show = !zen && currentMissions(s).length > 0;
+    introLeft.current = show ? INTRO_SECS : 0;
+    setIntro(show);
     setPhase("play");
   }, [zen]);
 
@@ -121,7 +133,15 @@ export default function SafariApp() {
       }
       const ph = phaseRef.current;
       if (ph !== "paused") {
-        acc += dt;
+        // замедление в начале забега: время идёт в INTRO_SLOW раз медленнее, в конце плавно разгоняется
+        let scale = 1;
+        if (ph === "play" && introLeft.current > 0) {
+          introLeft.current = Math.max(0, introLeft.current - dt);
+          const k = Math.min(1, introLeft.current / INTRO_EASE);
+          scale = 1 - (1 - INTRO_SLOW) * k;
+          if (introLeft.current === 0) setIntro(false);
+        }
+        acc += dt * scale;
         while (acc >= DT) {
           acc -= DT;
           let inp = input.current;
@@ -167,7 +187,7 @@ export default function SafariApp() {
         cv.height = h;
       }
       ctx.setTransform(w / VIEW_W, 0, 0, h / VIEW_H, 0, 0);
-      draw(ctx, s, lk, ph === "paused" ? 0 : dt);
+      draw(ctx, s, lk, ph === "paused" ? 0 : introLeft.current > 0 && ph === "play" ? dt * INTRO_SLOW : dt);
 
       hudT += dt;
       if (hudT > 0.1 && ph === "play") {
@@ -185,6 +205,11 @@ export default function SafariApp() {
     const ph = phaseRef.current;
     if (ph === "menu" || ph === "over") return start();
     if (ph === "paused") return setPhase("play");
+    // нажатие во время показа заданий сразу возвращает нормальное время
+    if (introLeft.current > 0) {
+      introLeft.current = 0;
+      setIntro(false);
+    }
     input.current.down = true;
     input.current.pressed = true;
   }, [start]);
@@ -314,6 +339,29 @@ export default function SafariApp() {
                       <i style={{ width: `${hud.power * 100}%` }} />
                     </span>
                   )}
+                </div>
+              )}
+              {intro && phase === "play" && (
+                <div className="safari-intro" aria-live="polite">
+                  <b>Задания · уровень {save.level}</b>
+                  <ul>
+                    {missions.map((m) => {
+                      const done = save.done.includes(m.id);
+                      const prog = missionProgress(save, m);
+                      return (
+                        <li key={m.id} className={done ? "done" : undefined}>
+                          <span className="mark">{done ? "✓" : ""}</span>
+                          {m.text}
+                          {m.scope === "total" && !done && (
+                            <small>
+                              {" "}
+                              {fmt(prog)} / {fmt(m.n)}
+                            </small>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               )}
               <button className="safari-pause" onClick={() => setPhase(phase === "paused" ? "play" : "paused")}>

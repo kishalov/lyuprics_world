@@ -11,6 +11,15 @@
 .hud-combo { position: absolute; left: 0; top: 40px; padding: 2px 10px; font-size: 18px; background: #e0604f; color: #fff; border: 2px solid var(--ink); border-radius: 999px; }
 .hud-power { position: absolute; left: 0; top: 72px; width: 110px; height: 10px; overflow: hidden; background: rgba(255, 255, 255, .7); border: 2px solid var(--ink); border-radius: 999px; }
 .hud-power i { display: block; height: 100%; background: linear-gradient(90deg, #f2b33d, #ffe58a); transition: width .1s linear; }
+.safari-intro { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); width: min(460px, 86%); padding: 12px 16px 10px; pointer-events: none;
+  background: rgba(255, 253, 248, .94); border: var(--line) solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); animation: introIn .35s cubic-bezier(.3, 1.6, .5, 1); }
+.safari-intro b { display: block; margin-bottom: 6px; font-family: var(--hand); font-weight: 400; font-size: 22px; text-align: center; }
+.safari-intro ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.safari-intro li { display: flex; align-items: center; gap: 8px; font-size: 14.5px; }
+.safari-intro li.done { color: #2d8d5f; }
+.safari-intro .mark { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 50%; background: #fff; font-size: 12px; font-weight: 800; color: #2d8d5f; }
+.safari-intro small { color: var(--ink2); }
+@keyframes introIn { from { opacity: 0; transform: translate(-50%, -10px) scale(.95); } }
 .safari-pause { position: absolute; top: 10px; right: 12px; padding: 4px 12px 5px; cursor: pointer; font-family: var(--hand); font-size: 16px; background: var(--card); border: 2px solid var(--ink); border-radius: 999px; }
 
 .safari-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; text-align: center;
@@ -60,4 +69,8 @@
   .safari-go { margin-top: 2px; padding: 4px 18px 6px; font-size: 19px; }
   .safari-big { font-size: 24px; }
   .safari-modes button { font-size: 15px; padding: 2px 10px; }
+  .safari-intro { top: 38px; width: 82%; padding: 5px 10px; border-radius: 12px; }
+  .safari-intro b { font-size: 16px; margin-bottom: 3px; }
+  .safari-intro li { font-size: 11.5px; gap: 6px; }
+  .safari-intro .mark { width: 15px; height: 15px; font-size: 9px; }
 }
