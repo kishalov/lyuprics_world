@@ -10,7 +10,9 @@
    ===================================================================== */
 
 import { getCharacter, type BuffId, type Character } from "./content";
-import { METER, makeTerrain, rng, type Terrain } from "./terrain";
+import { METER, makeTerrain, rng, type Chasm, type Terrain } from "./terrain";
+
+export type { Chasm };
 
 export const DT = 1 / 120;
 
@@ -177,18 +179,8 @@ export const PICKUP = {
   reach: 40,
 };
 
-/** Пропасть: на участке от x до x + w земли нет. Не перепрыгнул — забег окончен */
-export interface Chasm {
-  x: number;
-  w: number;
-}
-
-/** настройки пропастей */
 export const CHASM = {
-  /** ширина, px */
-  wMin: 150,
-  wMax: 270,
-  /** насколько ниже края нужно провалиться, чтобы считалось падением, px */
+  /** насколько ниже дальнего (нижнего) края нужно провалиться, чтобы считалось падением, px */
   fallDepth: 220,
   /** если на дальний край прилетел ниже его на столько — это стенка, а не приземление, px */
   wallGrace: 26,
@@ -348,9 +340,28 @@ function generate(s: RunState, until: number) {
       s.genX = basin.start + basin.len + 300 + r() * 300;
       continue;
     }
+    // пропасть впереди: запоминаем её, над ней — дуга монеток
+    let chasm = null;
+    for (let k = 0; k <= 9 && !chasm; k++) chasm = T.chasmAt(x + k * 200, 300);
+    if (chasm && chasm.x - 300 - x < 700) {
+      const c = chasm;
+      if (!s.chasms.some((q) => q.x === c.x)) {
+        s.chasms.push(c);
+        if (!s.zen) {
+          const n = Math.max(5, Math.round(c.w / 55));
+          for (let i = 0; i <= n; i++) {
+            const u = i / n;
+            const cx = c.x - 40 + (c.w + 80) * u;
+            s.coins.push({ x: cx, y: T.y(c.x) - 55 + c.drop * u * u - Math.sin(u * Math.PI) * (50 + c.w * 0.12), taken: false });
+          }
+        }
+      }
+      s.genX = c.x + c.w + 350 + r() * 300;
+      continue;
+    }
     const roll = r();
-    // ничего не ставим так, чтобы следующий шаг перескочил впадину
-    const cap = basin ? basin.start - 250 : Infinity;
+    // ничего не ставим так, чтобы следующий шаг перескочил впадину или пропасть
+    const cap = Math.min(basin ? basin.start - 250 : Infinity, chasm ? chasm.x - 300 : Infinity);
     if (x > 1500 && roll < 0.14) {
       // трамплин, за ним — дуга монеток по пути полёта
       const len = 150 + r() * 70;
@@ -379,21 +390,6 @@ function generate(s: RunState, until: number) {
       const kind: PickupKind = s.zen || r() < 0.5 ? "feather" : "magnet";
       s.pickups.push({ x, y: T.y(x) - 42, kind, taken: false });
       s.genX += 500 + r() * 400;
-    } else if (x > 2500 && roll < 0.36) {
-      // пропасть: не на крутом спуске и не рядом с медовой впадиной
-      const w = CHASM.wMin + r() * (CHASM.wMax - CHASM.wMin);
-      if (T.steepAt(x - 300) || T.steepAt(x + w + 300) || T.basinAt(x + w, 500)) {
-        s.genX += 300;
-        continue;
-      }
-      s.chasms.push({ x, w });
-      // дуга монеток над пропастью — подсказывает прыжок
-      if (!s.zen)
-        for (let i = 0; i < 7; i++) {
-          const cx = x - 60 + ((w + 120) * i) / 6;
-          s.coins.push({ x: cx, y: T.y(cx) - 50 - Math.sin((i / 6) * Math.PI) * 70, taken: false });
-        }
-      s.genX += w + 700 + r() * 500;
     } else if (x > 1500 && roll < 0.6) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
@@ -464,8 +460,8 @@ export const syrupAt = (s: RunState, x: number) => {
 };
 
 export const chasmAt = (s: RunState, x: number) => {
-  for (const c of s.chasms) if (x > c.x && x < c.x + c.w) return c;
-  return null;
+  const c = s.terrain.chasmAt(x);
+  return c && x > c.x && x < c.x + c.w ? c : null;
 };
 
 export const honeyAt = (s: RunState, x: number) => {
@@ -640,7 +636,7 @@ export function step(s: RunState, input: Input) {
     }
     // провалился глубоко в пропасть
     const ch = chasmAt(s, p.x);
-    if (ch && p.y > T.y(ch.x) + CHASM.fallDepth) {
+    if (ch && p.y > T.y(ch.x + ch.w) + CHASM.fallDepth) {
       fellIn(s, ch);
       return;
     }

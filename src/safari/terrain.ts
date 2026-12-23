@@ -35,8 +35,17 @@ export interface Basin {
   depth: number;
 }
 
+/** Пропасть: земли нет от x до x + w; дальний край ниже ближнего на drop */
+export interface Chasm {
+  x: number;
+  w: number;
+  drop: number;
+}
+
 export interface Terrain {
   seed: number;
+  /** пропасть, если x попадает в неё (с запасом margin по краям) */
+  chasmAt: (x: number, margin?: number) => Chasm | null;
   /** впадина, если x попадает в неё (с запасом margin по краям) */
   basinAt: (x: number, margin?: number) => Basin | null;
   /** крутой спуск в точке x, если он там есть */
@@ -74,6 +83,18 @@ export const BASIN = {
   lenMax: 1300,
   depthMin: 170,
   depthMax: 250,
+};
+
+/** настройки пропастей: ширина от узкой трещины до широкого разлома.
+    Чем шире пропасть, тем ниже её дальний край — так широкую можно перелететь на хорошей скорости */
+export const CHASMS = {
+  cell: 3300,
+  chance: 0.75,
+  wMin: 110,
+  wMax: 520,
+  /** доля ширины, на которую дальний край ниже ближнего: у узких и у самых широких */
+  dropNarrow: 0.12,
+  dropWide: 0.5,
 };
 
 export function makeTerrain(seed: number): Terrain {
@@ -160,12 +181,69 @@ export function makeTerrain(seed: number): Terrain {
     return b.depth * t * t;
   };
 
-  const y = (x: number) => {
+  /* ---- пропасти ----
+     Свои участки по CHASMS.cell px. За пропастью земля опускается на drop — ступенькой,
+     и это складывается, как у крутых спусков. Пропастей нет рядом с крутыми спусками и впадинами,
+     и в первые ~110 м. */
+  const chasms: (Chasm | null)[] = [];
+  const chasmBelow: number[] = [0];
+  const chasmOf = (i: number): Chasm | null => {
+    while (chasms.length <= i) {
+      const j = chasms.length;
+      const h = rng((seed ^ 0x7f4a7c15) + j * 15485863);
+      let c: Chasm | null = null;
+      if (j >= 1 && h() < CHASMS.chance) {
+        // узких больше, широкие — реже
+        const k = Math.pow(h(), 1.4);
+        const w = CHASMS.wMin + k * (CHASMS.wMax - CHASMS.wMin);
+        const x = j * CHASMS.cell + 400 + h() * (CHASMS.cell - w - 800);
+        // дальний край должен оказаться ниже ближнего на нужную долю ширины — с учётом холмов:
+        // если там подъём, ступенька больше
+        const want = w * (CHASMS.dropNarrow + (CHASMS.dropWide - CHASMS.dropNarrow) * k);
+        const hills = yRaw(x + w) - yRaw(x);
+        // если к краю ведёт крутой спуск, герой улетает вниз — дальний край опускаем ещё ниже
+        const steepIn = (yRaw(x) - yRaw(x - 80)) / 80;
+        const drop = want + Math.max(0, -hills) + w * Math.max(0, steepIn - 0.2) * 1.1;
+        const clear = (px: number) => !steepAt(px) && !basinAt(px, 400);
+        if (x > 2600 && clear(x - 400) && clear(x) && clear(x + w) && clear(x + w + 400)) c = { x, w, drop };
+      }
+      chasms.push(c);
+      chasmBelow.push(chasmBelow[j] + (c ? c.drop : 0));
+    }
+    return chasms[i];
+  };
+  const chasmAt = (x: number, margin = 0) => {
+    const i = Math.max(0, Math.floor(x / CHASMS.cell));
+    for (const k of [i - 1, i, i + 1]) {
+      if (k < 0) continue;
+      const c = chasmOf(k);
+      if (c && x >= c.x - margin && x <= c.x + c.w + margin) return c;
+    }
+    return null;
+  };
+  const chasmY = (x: number) => {
+    const i = Math.max(0, Math.floor(x / CHASMS.cell));
+    const c = chasmOf(i);
+    let d = chasmBelow[i];
+    if (c) {
+      const b = c.x + c.w;
+      // внутри пропасти — плавно, чтобы монетки и дуги над ней считались по ровной линии
+      if (x >= b) d += c.drop;
+      else if (x > c.x) d += (c.drop * (x - c.x)) / c.w;
+      // ближний край чуть закругляется вниз (дальний оставляем ровным — на него приземляются)
+      if (x > c.x - 36 && x <= c.x) d += 9 * ((x - (c.x - 36)) / 36) ** 2;
+    }
+    return d;
+  };
+
+  /** рельеф без пропастей */
+  function yRaw(x: number) {
     let h = x * DOWN + steepY(x) + basinY(x);
     const k = mod(x) * ramp(x);
     for (const w of waves) h += Math.sin((x / w.len) * 6.283 + w.phase) * w.amp * k;
     return h;
-  };
+  }
+  const y = (x: number) => yRaw(x) + chasmY(x);
   const slope = (x: number) => (y(x + 1) - y(x - 1)) / 2;
-  return { seed, y, slope, steepAt, basinAt };
+  return { seed, y, slope, steepAt, basinAt, chasmAt };
 }
