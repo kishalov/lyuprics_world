@@ -676,7 +676,9 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
   // нарисованный герой: кадр анимации стоит ступнями на доске
-  const sprite = heroFrame(c.id, s.time, !p.grounded && !s.knocked);
+  // в воздухе: крутит сальто — поза сальто, иначе — прыжок
+  const anim = p.grounded || s.knocked ? "ride" : p.angVel < -2 ? "spin" : "jump";
+  const sprite = heroFrame(c.id, s.time, anim);
   if (sprite) {
     const k = 1 / ART_SCALE;
     ctx.drawImage(sprite.img, -sprite.img.width * k * 0.5, -7 - sprite.feet * k, sprite.img.width * k, sprite.img.height * k);
@@ -735,21 +737,22 @@ function drawShield(ctx: CanvasRenderingContext2D, s: RunState) {
    feet — на какой высоте в картинке подошвы (px сверху): этой линией герой встаёт на верх доски.
    Пока у героя нет кадров, он рисуется фигурками. */
 
-type HeroAnim = "ride" | "jump";
+type HeroAnim = "ride" | "jump" | "spin";
 /** анимации героя: сколько кадров, скорость и где подошвы (у разных поз — разная высота) */
 const HERO_ART: Record<string, Partial<Record<HeroAnim, { n: number; fps: number; feet: number }>>> = {
   pupo: {
     ride: { n: 4, fps: 8, feet: 257 },
     jump: { n: 4, fps: 8, feet: 236 },
+    spin: { n: 4, fps: 10, feet: 234 },
   },
 };
 const heroImgs: Record<string, HTMLImageElement[]> = {};
 
-/** кадр анимации: в воздухе — прыжок (если нарисован), иначе — езда */
-function heroFrame(id: string, t: number, air = false): { img: HTMLImageElement; feet: number } | null {
+/** кадр анимации: want — какая нужна; если она не нарисована — сальто → прыжок → езда */
+function heroFrame(id: string, t: number, want: HeroAnim = "ride"): { img: HTMLImageElement; feet: number } | null {
   const set = HERO_ART[id];
   if (!set || typeof window === "undefined") return null;
-  const name: HeroAnim = air && set.jump ? "jump" : "ride";
+  const name: HeroAnim = want === "spin" && set.spin ? "spin" : want !== "ride" && set.jump ? "jump" : "ride";
   const a = set[name];
   if (!a) return null;
   // грузим сразу все анимации героя, чтобы в прыжке не мигало
@@ -765,8 +768,8 @@ function heroFrame(id: string, t: number, air = false): { img: HTMLImageElement;
   }
   const frames = heroImgs[`${id}/${name}`];
   if (!frames.every((f) => f.complete && f.naturalWidth)) {
-    // прыжок ещё грузится — пока показываем езду
-    return name === "ride" ? null : heroFrame(id, t, false);
+    // эта анимация ещё грузится — пока показываем попроще
+    return name === "ride" ? null : heroFrame(id, t, name === "spin" ? "jump" : "ride");
   }
   return { img: frames[Math.floor(t * a.fps) % frames.length], feet: a.feet };
 }
