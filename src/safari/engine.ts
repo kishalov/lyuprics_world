@@ -117,6 +117,7 @@ export interface RunStats {
 export type SafariEvent =
   | { t: "jump" }
   | { t: "ramp" }
+  | { t: "steep" }
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
   | { t: "coin" }
   | { t: "rock" }
@@ -139,6 +140,8 @@ export interface RunState {
   /** до какого x уже расставлены монетки и камни */
   genX: number;
   rand: () => number;
+  /** начало крутого спуска, о котором уже сказали (чтобы надпись была один раз) */
+  steepSeen: number;
   combo: number;
   comboTimer: number;
   /** сколько секунд ещё длится неуязвимость после комбо */
@@ -176,6 +179,7 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     ramps: [],
     genX: 600,
     rand: rng(seed ^ 0x5bd1e995),
+    steepSeen: -1,
     combo: 0,
     comboTimer: 0,
     power: 0,
@@ -416,6 +420,13 @@ export function step(s: RunState, input: Input) {
       c.x += dx * k;
       c.y += dy * k;
     }
+  }
+
+  // начался крутой спуск — сказать один раз
+  const st = T.steepAt(p.x);
+  if (st && st.start !== s.steepSeen) {
+    s.steepSeen = st.start;
+    s.events.push({ t: "steep" });
   }
 
   // дистанция и очки за неё
