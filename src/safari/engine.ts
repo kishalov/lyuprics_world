@@ -41,6 +41,11 @@ export const PHYS = {
   /** ускорение за каждое сальто, px/с */
   flipBoost: 80,
   perfectBoost: 40,
+  /** мёд: как сильно тормозит на ходу (доля скорости в секунду) и до какой скорости может замедлить, px/с;
+      отскок, если упасть сверху, px/с вверх */
+  honeyDrag: 1.5,
+  honeyMinSpeed: 140,
+  honeyBounce: 900,
   /** трамплин: дополнительный толчок вверх на краю, px/с */
   rampBoost: 240,
   /** отскок от камня сверху: вертикальная скорость вверх, px/с, и прибавка к скорости */
@@ -81,7 +86,7 @@ export const AVALANCHE = {
   maxGap: 1400,
 };
 
-export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, bounce: 150, smash: 50, coin: 0 };
+export const SCORE = { perMeter: 1, flip: 100, perfect: 50, airPerSecond: 40, rock: 20, bounce: 150, honey: 200, smash: 50, coin: 0 };
 
 /* ---------- состояние ---------- */
 
@@ -125,6 +130,12 @@ export interface Ramp {
   h: number;
 }
 
+/** Медовая лужа на склоне: по ней едешь медленно, а если упасть на неё сверху — подбрасывает высоко */
+export interface Honey {
+  x: number;
+  len: number;
+}
+
 export interface RunStats {
   distance: number;
   flips: number;
@@ -141,6 +152,8 @@ export interface RunStats {
 export type SafariEvent =
   | { t: "jump" }
   | { t: "ramp" }
+  | { t: "sticky" }
+  | { t: "honey"; points: number; combo: number; flips: number }
   | { t: "steep" }
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
   | { t: "coin" }
@@ -164,6 +177,9 @@ export interface RunState {
   coins: Coin[];
   rocks: Rock[];
   ramps: Ramp[];
+  honey: Honey[];
+  /** начало лужи, в которую уже въехали (чтобы надпись была один раз) */
+  honeySeen: number;
   /** до какого x уже расставлены монетки и камни */
   genX: number;
   rand: () => number;
@@ -209,6 +225,8 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     coins: [],
     rocks: [],
     ramps: [],
+    honey: [],
+    honeySeen: -1,
     genX: 600,
     rand: rng(seed ^ 0x5bd1e995),
     steepSeen: -1,
@@ -247,7 +265,17 @@ function generate(s: RunState, until: number) {
           s.coins.push({ x: cx, y: T.y(cx) - lift, taken: false });
         }
       s.genX += len + 800 + r() * 500;
-    } else if (x > 1500 && roll < 0.46) {
+    } else if (x > 1500 && roll < 0.24) {
+      // медовая лужа, высоко над ней — монетки: достать можно, только отскочив от мёда
+      const len = 160 + r() * 120;
+      s.honey.push({ x, len });
+      if (!s.zen)
+        for (let i = 0; i < 6; i++) {
+          const cx = x + len * 0.5 + 60 + i * 45;
+          s.coins.push({ x: cx, y: T.y(cx) - 230 - Math.sin((i / 5) * Math.PI) * 50, taken: false });
+        }
+      s.genX += len + 500 + r() * 500;
+    } else if (x > 1500 && roll < 0.53) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
       s.rocks.push({ x, h, done: false });
@@ -274,6 +302,11 @@ function generate(s: RunState, until: number) {
 
 const rampAt = (s: RunState, x: number) => {
   for (const r of s.ramps) if (x >= r.x && x <= r.x + r.len) return r;
+  return null;
+};
+
+export const honeyAt = (s: RunState, x: number) => {
+  for (const h of s.honey) if (x >= h.x && x <= h.x + h.len) return h;
   return null;
 };
 
@@ -356,7 +389,16 @@ export function step(s: RunState, input: Input) {
     // сверх предела (после трюков) скорость не обрезается разом, а плавно сходит за ~1 с —
     // иначе ускорение за сальто пропадало бы на первом же шаге после приземления
     if (p.speed > maxSpeed) p.speed -= (p.speed - maxSpeed) * Math.min(1, PHYS.overSpeedFade * dt);
-    p.speed = Math.max(PHYS.minSpeed, p.speed);
+    const honey = honeyAt(s, p.x);
+    if (honey) {
+      // мёд липнет: скорость быстро тает, но не до нуля
+      p.speed -= p.speed * PHYS.honeyDrag * dt;
+      p.speed = Math.max(PHYS.honeyMinSpeed, p.speed);
+      if (honey.x !== s.honeySeen) {
+        s.honeySeen = honey.x;
+        s.events.push({ t: "sticky" });
+      }
+    } else p.speed = Math.max(PHYS.minSpeed, p.speed);
     p.vx = p.speed * Math.cos(th);
     p.vy = p.speed * Math.sin(th);
     p.angle = th;
@@ -414,7 +456,10 @@ export function step(s: RunState, input: Input) {
     p.rot += turn;
 
     const gy = groundY(s, p.x);
-    if (p.y >= gy) land(s, gy, tolerance);
+    if (p.y >= gy) {
+      if (honeyAt(s, p.x) && p.vy > 0) honeyBounce(s, gy);
+      else land(s, gy, tolerance);
+    }
   }
 
   // камни. Камень — купол: верх в середине, к краям ниже.
@@ -509,10 +554,11 @@ export function step(s: RunState, input: Input) {
 
   // впереди — новые монетки и камни, позади — уборка
   generate(s, p.x + 2600);
-  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30) {
+  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30 || s.honey.length > 30) {
     s.coins = s.coins.filter((c) => c.x > p.x - 800);
     s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
     s.ramps = s.ramps.filter((r) => r.x + r.len > p.x - 800);
+    s.honey = s.honey.filter((h) => h.x + h.len > p.x - 800);
   }
 }
 
@@ -548,6 +594,31 @@ function bounce(s: RunState, top: number) {
   const points = SCORE.bounce * s.combo;
   if (!s.zen) s.stats.score += points;
   s.events.push({ t: "bounce", points, combo: s.combo });
+  checkPower(s);
+}
+
+/** упал на мёд сверху: подбрасывает высоко при любом угле; сальто в этом прыжке засчитываются,
+    сам отскок — трюк, продлевает комбо */
+function honeyBounce(s: RunState, gy: number) {
+  const p = s.rider;
+  const flips = Math.floor((Math.abs(p.rot) + 0.9) / (Math.PI * 2));
+  s.stats.bestAir = Math.max(s.stats.bestAir, p.airTime);
+  let points = 0;
+  if (flips) {
+    s.combo += flips;
+    s.stats.flips += flips;
+    points += SCORE.flip * flips * s.combo;
+  }
+  s.combo += 1;
+  s.comboTimer = PHYS.comboTime;
+  s.stats.maxCombo = Math.max(s.stats.maxCombo, s.combo);
+  points += SCORE.honey * s.combo;
+  if (!s.zen) s.stats.score += points;
+  p.y = gy - 1;
+  p.vy = -PHYS.honeyBounce;
+  p.rot = 0;
+  p.airTime = 0;
+  s.events.push({ t: "honey", points, combo: s.combo, flips });
   checkPower(s);
 }
 

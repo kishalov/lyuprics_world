@@ -163,7 +163,15 @@ export default function SafariApp() {
               const sub = `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}${e.flips && e.perfect ? " · идеально" : ""}`;
               addPopup(lk, s, title, e.flips ? "#e0604f" : "#2d8d5f", sub);
             } else if (e.t === "steep") addPopup(lk, s, "Крутой спуск!", "#3b6fb5");
-            else if (e.t === "ramp" && !s.zen) addPopup(lk, s, "Трамплин!", "#b06a2e");
+            else if (e.t === "sticky") {
+              // подсказку под надписью — только в первый раз за забег
+              addPopup(lk, s, "Липко!", "#c98612", !lk.honeyHinted ? "мёд тормозит — прыгайте на него сверху" : undefined);
+              lk.honeyHinted = true;
+            }
+            else if (e.t === "honey") {
+              const title = e.flips ? `Сальто ×${e.flips} в мёд!` : "Медовый прыжок!";
+              addPopup(lk, s, title, "#c98612", s.zen ? undefined : `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}`);
+            } else if (e.t === "ramp" && !s.zen) addPopup(lk, s, "Трамплин!", "#b06a2e");
             else if (e.t === "shield") addPopup(lk, s, "Термосок спас!", "#3b8fb5");
             else if (e.t === "smash" && e.by !== "fall") addPopup(lk, s, e.by === "power" ? "Вдребезги!" : "Бац!", "#8a6a4a", e.points && !s.zen ? `+${e.points}` : undefined);
             if (e.t === "tap" || e.t === "knock" || e.t === "getup") hudT = 1; // табло подъёма обновить сразу
