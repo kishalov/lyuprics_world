@@ -655,8 +655,13 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   const c = s.char;
   ctx.save();
   ctx.translate(p.x, p.y);
-  // упал — лежит на боку, слегка вздрагивает от тапов
-  ctx.rotate(p.angle + (s.knocked ? -1.35 + Math.sin(s.time * 30) * 0.03 * s.getUp : 0));
+  // какой кадр нужен: упал — лежит, в воздухе крутит сальто — сальто, иначе — прыжок, на земле — езда
+  const anim = s.knocked ? "fall" : p.grounded ? "ride" : p.angVel < -2 ? "spin" : "jump";
+  const sprite = heroFrame(c.id, s.time, anim);
+  // нарисованный кадр падения уже лежит — его не валим набок, только вздрагивает от тапов
+  const lying = s.knocked && sprite?.anim === "fall";
+  const shake = s.knocked ? Math.sin(s.time * 30) * 0.03 * s.getUp : 0;
+  ctx.rotate(p.angle + shake + (s.knocked && !lying ? -1.35 : 0));
   // неуязвимость после комбо: золотое мерцающее сияние (последняя секунда — мигает)
   if (s.power > 0 && (s.power > 1 || Math.floor(s.time * 10) % 2 === 0)) {
     const r = 46 + Math.sin(s.time * 12) * 4;
@@ -671,17 +676,15 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   }
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
-  // доска (косметика: выбирается в магазине)
-  drawBoard(ctx, getBoard(s.board), c.board, s.time);
+  // доска (косметика: выбирается в магазине); упал — доски нет
+  if (!s.knocked) drawBoard(ctx, getBoard(s.board), c.board, s.time);
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
-  // нарисованный герой: кадр анимации стоит ступнями на доске
-  // в воздухе: крутит сальто — поза сальто, иначе — прыжок
-  const anim = p.grounded || s.knocked ? "ride" : p.angVel < -2 ? "spin" : "jump";
-  const sprite = heroFrame(c.id, s.time, anim);
+  // нарисованный герой: кадр стоит ступнями на доске (лёжа — прямо на земле)
   if (sprite) {
     const k = 1 / ART_SCALE;
-    ctx.drawImage(sprite.img, -sprite.img.width * k * 0.5, -7 - sprite.feet * k, sprite.img.width * k, sprite.img.height * k);
+    const base = lying ? 0 : -7;
+    ctx.drawImage(sprite.img, -sprite.img.width * k * 0.5, base - sprite.feet * k, sprite.img.width * k, sprite.img.height * k);
     drawShield(ctx, s);
     ctx.restore();
     return;
@@ -737,22 +740,25 @@ function drawShield(ctx: CanvasRenderingContext2D, s: RunState) {
    feet — на какой высоте в картинке подошвы (px сверху): этой линией герой встаёт на верх доски.
    Пока у героя нет кадров, он рисуется фигурками. */
 
-type HeroAnim = "ride" | "jump" | "spin";
+type HeroAnim = "ride" | "jump" | "spin" | "fall";
 /** анимации героя: сколько кадров, скорость и где подошвы (у разных поз — разная высота) */
 const HERO_ART: Record<string, Partial<Record<HeroAnim, { n: number; fps: number; feet: number }>>> = {
   pupo: {
     ride: { n: 4, fps: 8, feet: 257 },
     jump: { n: 4, fps: 8, feet: 236 },
     spin: { n: 4, fps: 10, feet: 234 },
+    // лёжа «подошвы» — это низ тела: им герой ложится на землю
+    fall: { n: 4, fps: 6, feet: 282 },
   },
 };
 const heroImgs: Record<string, HTMLImageElement[]> = {};
 
-/** кадр анимации: want — какая нужна; если она не нарисована — сальто → прыжок → езда */
-function heroFrame(id: string, t: number, want: HeroAnim = "ride"): { img: HTMLImageElement; feet: number } | null {
+/** кадр анимации: want — какая нужна; если она не нарисована — сальто → прыжок → езда, падение → езда */
+function heroFrame(id: string, t: number, want: HeroAnim = "ride"): { img: HTMLImageElement; feet: number; anim: HeroAnim } | null {
   const set = HERO_ART[id];
   if (!set || typeof window === "undefined") return null;
-  const name: HeroAnim = want === "spin" && set.spin ? "spin" : want !== "ride" && set.jump ? "jump" : "ride";
+  const name: HeroAnim =
+    want === "fall" ? (set.fall ? "fall" : "ride") : want === "spin" && set.spin ? "spin" : want !== "ride" && set.jump ? "jump" : "ride";
   const a = set[name];
   if (!a) return null;
   // грузим сразу все анимации героя, чтобы в прыжке не мигало
@@ -771,7 +777,7 @@ function heroFrame(id: string, t: number, want: HeroAnim = "ride"): { img: HTMLI
     // эта анимация ещё грузится — пока показываем попроще
     return name === "ride" ? null : heroFrame(id, t, name === "spin" ? "jump" : "ride");
   }
-  return { img: frames[Math.floor(t * a.fps) % frames.length], feet: a.feet };
+  return { img: frames[Math.floor(t * a.fps) % frames.length], feet: a.feet, anim: name };
 }
 
 const SYRUP = "#f27fb2";
