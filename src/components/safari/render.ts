@@ -5,7 +5,7 @@
    Когда появятся рисунки, меняются только функции этого файла.
    ===================================================================== */
 
-import type { RunState } from "@/safari/engine";
+import { groundY, type RunState } from "@/safari/engine";
 import { rng } from "@/safari/terrain";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
@@ -163,6 +163,41 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.lineWidth = 4;
   ctx.strokeStyle = INK;
   ctx.stroke();
+
+  // трамплины: дощатый подъём с обрывом на краю
+  for (const rp of s.ramps) {
+    const end = rp.x + rp.len;
+    if (end < x0 - 20 || rp.x > x1 + 20) continue;
+    ctx.beginPath();
+    ctx.moveTo(rp.x, s.terrain.y(rp.x));
+    for (let x = rp.x; x <= end; x += 5) ctx.lineTo(x, groundY(s, x));
+    ctx.lineTo(end, groundY(s, end));
+    ctx.lineTo(end, s.terrain.y(end) + 3);
+    for (let x = end; x >= rp.x; x -= 10) ctx.lineTo(x, s.terrain.y(x) + 3);
+    ctx.closePath();
+    ctx.fillStyle = "#d9a066";
+    ctx.fill();
+    // доски
+    ctx.save();
+    ctx.clip();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(28, 25, 23, .35)";
+    for (let x = rp.x + rp.len * 0.35; x < end; x += 26) {
+      ctx.beginPath();
+      ctx.moveTo(x, groundY(s, x) - 2);
+      ctx.lineTo(x, s.terrain.y(x) + 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = INK;
+    ctx.beginPath();
+    ctx.moveTo(rp.x, s.terrain.y(rp.x));
+    for (let x = rp.x; x <= end; x += 5) ctx.lineTo(x, groundY(s, x));
+    ctx.lineTo(end, groundY(s, end));
+    ctx.lineTo(end, s.terrain.y(end) + 3);
+    ctx.stroke();
+  }
 
   // камни
   for (const rk of s.rocks) {

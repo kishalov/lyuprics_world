@@ -162,7 +162,8 @@ export default function SafariApp() {
               const title = e.flips ? (e.flips > 1 ? `Сальто ×${e.flips}!` : "Сальто!") : "Идеально!";
               const sub = `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}${e.flips && e.perfect ? " · идеально" : ""}`;
               addPopup(lk, s, title, e.flips ? "#e0604f" : "#2d8d5f", sub);
-            } else if (e.t === "shield") addPopup(lk, s, "Термосок спас!", "#3b8fb5");
+            } else if (e.t === "ramp" && !s.zen) addPopup(lk, s, "Трамплин!", "#b06a2e");
+            else if (e.t === "shield") addPopup(lk, s, "Термосок спас!", "#3b8fb5");
             else if (e.t === "smash") addPopup(lk, s, e.power ? "Вдребезги!" : "Бац!", "#8a6a4a", e.points && !s.zen ? `+${e.points}` : undefined);
             else if (e.t === "power") addPopup(lk, s, "Неуязвимость!", "#d18a12", `${e.secs} с — камни нипочём`);
             else if (e.t === "tumble") addPopup(lk, s, "Кувырок", "#8a8277");

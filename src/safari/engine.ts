@@ -41,6 +41,8 @@ export const PHYS = {
   /** ускорение за каждое сальто, px/с */
   flipBoost: 80,
   perfectBoost: 40,
+  /** трамплин: дополнительный толчок вверх на краю, px/с */
+  rampBoost: 240,
   /** отскок от камня сверху: вертикальная скорость вверх, px/с, и прибавка к скорости */
   bounce: 560,
   bounceBoost: 40,
@@ -91,6 +93,14 @@ export interface Rock {
   broken?: boolean;
 }
 
+/** Трамплин: дощатый подъём на склоне. Поверхность поднимается от земли по дуге
+    (в начале полого, к краю круче) на высоту h за длину len, на краю — обрыв. */
+export interface Ramp {
+  x: number;
+  len: number;
+  h: number;
+}
+
 export interface RunStats {
   distance: number;
   flips: number;
@@ -106,6 +116,7 @@ export interface RunStats {
 
 export type SafariEvent =
   | { t: "jump" }
+  | { t: "ramp" }
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
   | { t: "coin" }
   | { t: "rock" }
@@ -124,6 +135,7 @@ export interface RunState {
   rider: Rider;
   coins: Coin[];
   rocks: Rock[];
+  ramps: Ramp[];
   /** до какого x уже расставлены монетки и камни */
   genX: number;
   rand: () => number;
@@ -161,6 +173,7 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
     rider: { x, y: terrain.y(x), vx: speed, vy: 0, speed, angle: Math.atan(terrain.slope(x)), angVel: 0, grounded: true, rot: 0, airTime: 0, hold: 0 },
     coins: [],
     rocks: [],
+    ramps: [],
     genX: 600,
     rand: rng(seed ^ 0x5bd1e995),
     combo: 0,
@@ -182,7 +195,20 @@ function generate(s: RunState, until: number) {
   while (s.genX < until) {
     const x = s.genX;
     const roll = r();
-    if (x > 1500 && roll < 0.38) {
+    if (x > 1500 && roll < 0.14) {
+      // трамплин, за ним — дуга монеток по пути полёта
+      const len = 150 + r() * 70;
+      const h = 38 + r() * 22;
+      s.ramps.push({ x, len, h });
+      const end = x + len;
+      if (!s.zen)
+        for (let i = 0; i < 8; i++) {
+          const cx = end + 50 + i * 55;
+          const lift = h + 40 + Math.sin((i / 7) * Math.PI) * 90 - i * 6;
+          s.coins.push({ x: cx, y: T.y(cx) - lift, taken: false });
+        }
+      s.genX += len + 800 + r() * 500;
+    } else if (x > 1500 && roll < 0.46) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
       s.rocks.push({ x, h, done: false });
@@ -203,6 +229,31 @@ function generate(s: RunState, until: number) {
       s.genX += n * 34 + 250 + r() * 400;
     } else s.genX += 300 + r() * 400;
   }
+}
+
+/* ---------- земля с учётом трамплинов ---------- */
+
+const rampAt = (s: RunState, x: number) => {
+  for (const r of s.ramps) if (x >= r.x && x <= r.x + r.len) return r;
+  return null;
+};
+
+/** высота поверхности, по которой едем: склон или трамплин на нём */
+export function groundY(s: RunState, x: number) {
+  const r = rampAt(s, x);
+  const base = s.terrain.y(x);
+  if (!r) return base;
+  const t = (x - r.x) / r.len;
+  return base - r.h * t * t;
+}
+
+/** наклон поверхности (dy/dx) */
+export function groundSlope(s: RunState, x: number) {
+  const r = rampAt(s, x);
+  const base = s.terrain.slope(x);
+  if (!r) return base;
+  const t = (x - r.x) / r.len;
+  return base - (2 * r.h * t) / r.len;
 }
 
 /* ---------- шаг ---------- */
@@ -227,7 +278,7 @@ export function step(s: RunState, input: Input) {
   if (s.power > 0) s.power = Math.max(0, s.power - dt);
 
   if (p.grounded) {
-    const slope = T.slope(p.x);
+    const slope = groundSlope(s, p.x);
     const th = Math.atan(slope);
     p.speed += (PHYS.slopePush * Math.sin(th) - PHYS.drag * p.speed * p.speed) * dt;
     // сверх предела (после трюков) скорость не обрезается разом, а плавно сходит за ~1 с —
@@ -249,15 +300,23 @@ export function step(s: RunState, input: Input) {
       s.events.push({ t: "jump" });
     } else {
       const nx = p.x + p.vx * dt;
+      const ramp = rampAt(s, p.x);
       const ballistic = p.y + p.vy * dt + 0.5 * PHYS.gravity * dt * dt;
-      if (T.y(nx) > ballistic + 0.5) {
+      if (ramp && nx > ramp.x + ramp.len) {
+        // край трамплина: вылетаем по его направлению с дополнительным толчком вверх
+        p.grounded = false;
+        p.vy -= PHYS.rampBoost;
+        p.rot = 0;
+        p.airTime = 0;
+        s.events.push({ t: "ramp" });
+      } else if (groundY(s, nx) > ballistic + 0.5) {
         // земля уходит вниз быстрее, чем падаем, — слетаем с гребня
         p.grounded = false;
         p.rot = 0;
         p.airTime = 0;
       } else {
         p.x = nx;
-        p.y = T.y(nx);
+        p.y = groundY(s, nx);
       }
     }
     // комбо гаснет, если долго ехать без трюков
@@ -276,13 +335,13 @@ export function step(s: RunState, input: Input) {
     let turn = p.angVel * dt;
     if (!spinning) {
       // отпустил — тело само понемногу выравнивается по склону под собой
-      const target = Math.atan(T.slope(p.x));
+      const target = Math.atan(groundSlope(s, p.x));
       turn += wrap(target - p.angle) * Math.min(1, PHYS.autoLevel * dt);
     }
     p.angle += turn;
     p.rot += turn;
 
-    const gy = T.y(p.x);
+    const gy = groundY(s, p.x);
     if (p.y >= gy) land(s, gy, tolerance);
   }
 
@@ -366,9 +425,10 @@ export function step(s: RunState, input: Input) {
 
   // впереди — новые монетки и камни, позади — уборка
   generate(s, p.x + 2600);
-  if (s.coins.length > 400 || s.rocks.length > 60) {
+  if (s.coins.length > 400 || s.rocks.length > 60 || s.ramps.length > 30) {
     s.coins = s.coins.filter((c) => c.x > p.x - 800);
     s.rocks = s.rocks.filter((r) => r.x > p.x - 800);
+    s.ramps = s.ramps.filter((r) => r.x + r.len > p.x - 800);
   }
 }
 
@@ -408,8 +468,8 @@ function bounce(s: RunState, top: number) {
 }
 
 function land(s: RunState, gy: number, tolerance: number) {
-  const { terrain: T, rider: p } = s;
-  const th = Math.atan(T.slope(p.x));
+  const p = s.rider;
+  const th = Math.atan(groundSlope(s, p.x));
   const diff = wrap(p.angle - th);
   p.y = gy;
   s.stats.bestAir = Math.max(s.stats.bestAir, p.airTime);
@@ -446,11 +506,11 @@ function land(s: RunState, gy: number, tolerance: number) {
 
 /** падение: щит, дзен-кувырок или конец забега */
 function fall(s: RunState) {
-  const { terrain: T, rider: p } = s;
+  const p = s.rider;
   const recover = (ev: SafariEvent, keep: number) => {
     p.grounded = true;
-    p.y = T.y(p.x);
-    p.angle = Math.atan(T.slope(p.x));
+    p.y = groundY(s, p.x);
+    p.angle = Math.atan(groundSlope(s, p.x));
     p.speed = Math.max(PHYS.minSpeed, p.speed * keep);
     s.combo = 0;
     s.comboTimer = 0;
