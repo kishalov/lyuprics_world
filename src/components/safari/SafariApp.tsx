@@ -11,8 +11,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "../game/game.css";
 import "./safari.css";
 import { BOARDS, BUFFS, CHARACTERS, LEVELS, getCharacter, type Board, type BuffId, type Character } from "@/safari/content";
-import { AVALANCHE, DT, PHYS, PICKUP, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
+import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
+import { SafariAudio } from "./audio";
 import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, drawBoard, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 type Tab = "play" | "missions" | "shop" | "heroes";
@@ -60,10 +61,39 @@ export default function SafariApp() {
   const introLeft = useRef(0);
   const [intro, setIntro] = useState(false);
   const saveRef = useRef(save);
+  /** музыка и звуки (синтез в браузере) */
+  const audio = useRef<SafariAudio | null>(null);
   useEffect(() => {
     saveRef.current = save;
     phaseRef.current = phase;
   }, [save, phase]);
+
+  /* ---------- звук ---------- */
+  useEffect(() => {
+    audio.current?.set(save.sound);
+  }, [save.sound]);
+  // пауза и другие вкладки сайта — тишина
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    if (phase === "paused" || tab !== "play") a.sleep();
+    else a.wake();
+  }, [phase, tab]);
+  useEffect(() => {
+    const vis = () => (document.hidden ? audio.current?.sleep() : phaseRef.current !== "paused" && audio.current?.wake());
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      document.removeEventListener("visibilitychange", vis);
+      audio.current?.destroy();
+      audio.current = null;
+    };
+  }, []);
+  /** браузер включает звук только после нажатия: зовём из любых нажатий в игре */
+  const wakeSound = useCallback(() => {
+    const a = (audio.current ||= new SafariAudio());
+    a.set(saveRef.current.sound);
+    a.unlock();
+  }, []);
 
   /* ---------- сохранение ---------- */
   useEffect(() => {
@@ -171,6 +201,7 @@ export default function SafariApp() {
           for (const e of s.events) {
             if (e.t === "smash") addDebris(lk, e.x, e.y);
             if (ph !== "play") continue;
+            audio.current?.event(e);
             if (e.t === "land" && (e.flips || e.perfect)) {
               const title = e.flips ? (e.flips > 1 ? `Сальто ×${e.flips}!` : "Сальто!") : "Идеально!";
               const sub = `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}${e.flips && e.perfect ? " · идеально" : ""}`;
@@ -220,6 +251,13 @@ export default function SafariApp() {
       }
       ctx.setTransform(w / VIEW_W, 0, 0, h / VIEW_H, 0, 0);
       draw(ctx, s, lk, ph === "paused" ? 0 : dt * scale);
+      const au = audio.current;
+      if (au) {
+        au.slow(epic);
+        const p = s.rider;
+        const surface = honeyAt(s, p.x) ? "honey" : syrupAt(s, p.x) ? "syrup" : "grass";
+        au.rideUpdate(p.speed, p.grounded && !s.knocked && !s.over, surface, ph === "play");
+      }
       if (epic > 0.01 && ph !== "paused") {
         // кинематографичные полосы сверху и снизу и затемнение по краям
         const bar = 34 * epic;
@@ -260,6 +298,7 @@ export default function SafariApp() {
 
   /* ---------- управление: одна кнопка ---------- */
   const press = useCallback(() => {
+    wakeSound();
     const ph = phaseRef.current;
     if (ph === "menu" || ph === "over") return start();
     if (ph === "paused") return setPhase("play");
@@ -270,7 +309,7 @@ export default function SafariApp() {
     }
     input.current.down = true;
     input.current.pressed = true;
-  }, [start]);
+  }, [start, wakeSound]);
   const release = useCallback(() => {
     input.current.down = false;
   }, []);
@@ -379,6 +418,7 @@ export default function SafariApp() {
         <div
           className="safari-screen"
           onPointerDown={(e) => {
+            wakeSound();
             if ((e.target as HTMLElement).closest("button")) return;
             e.preventDefault();
             press();
@@ -389,6 +429,17 @@ export default function SafariApp() {
           onContextMenu={(e) => e.preventDefault()}
         >
           <canvas ref={canvas} className="safari-canvas" aria-label="Склон Земель Ыш" />
+          <button
+            className={`safari-sound${phase === "play" || phase === "paused" ? " in-run" : ""}`}
+            aria-label={save.sound ? "Выключить звук" : "Включить звук"}
+            title={save.sound ? "Звук включён" : "Звук выключен"}
+            onClick={() => {
+              setSave({ ...save, sound: !save.sound });
+              wakeSound();
+            }}
+          >
+            <SoundIcon on={save.sound} />
+          </button>
 
           {phase === "play" || phase === "paused" ? (
             <>
@@ -710,3 +761,17 @@ function BoardPreview({ board, own }: { board: Board; own: string }) {
   }, [board, own]);
   return <canvas ref={ref} className="safari-board-pic" style={{ width: 180, height: 56 }} aria-hidden="true" />;
 }
+
+function SoundIcon({ on }: { on: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="#fffdf8" stroke="#1c1917" strokeWidth="1.8" strokeLinejoin="round" />
+      {on ? (
+        <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="#1c1917" strokeWidth="1.8" strokeLinecap="round" />
+      ) : (
+        <path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="#1c1917" strokeWidth="1.8" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+

@@ -222,6 +222,7 @@ export type SafariEvent =
   | { t: "getup" }
   | { t: "caught" }
   | { t: "chasm"; saved: boolean }
+  | { t: "plunge" }
   | { t: "power"; secs: number }
   | { t: "shield" }
   | { t: "tumble" };
@@ -648,7 +649,10 @@ export function step(s: RunState, input: Input) {
     // провалился ниже дальнего края — уже не долетит: падает в пропасть
     if (!s.falling) {
       const ch = chasmAt(s, p.x);
-      if (ch && p.y > T.y(ch.x + ch.w) + CHASM.wallGrace) s.falling = ch;
+      if (ch && p.y > T.y(ch.x + ch.w) + CHASM.wallGrace) {
+        s.falling = ch;
+        s.events.push({ t: "plunge" });
+      }
     }
     if (s.falling) {
       const c = s.falling;
