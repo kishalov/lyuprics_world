@@ -14,7 +14,7 @@ import { BOARDS, BUFFS, CHARACTERS, LEVELS, getCharacter, type Board, type BuffI
 import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { SafariAudio } from "./audio";
-import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, carryEnv, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 /** экраны меню: главное (задания и старт) и магазин с тремя вкладками */
 type View = "main" | "shop";
@@ -57,7 +57,7 @@ export default function SafariApp() {
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
   const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, magnet: 0, feather: 0, knocked: false, getUp: 0, danger: 0 });
-  const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean; end?: "avalanche" | "chasm" }) | null>(null);
+  const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean; end?: "avalanche" | "chasm" | "quit" }) | null>(null);
 
   const canvas = useRef<HTMLCanvasElement>(null);
   const run = useRef<RunState | null>(null);
@@ -76,6 +76,10 @@ export default function SafariApp() {
     phaseRef.current = phase;
     viewRef.current = view;
   }, [save, phase, view]);
+  // из паузы вернулись в забег или забег кончился — меню снова открывается с главного экрана
+  useEffect(() => {
+    if (phase === "play" || phase === "over") setView("main");
+  }, [phase]);
 
   /* ---------- звук ---------- */
   useEffect(() => {
@@ -85,11 +89,11 @@ export default function SafariApp() {
   useEffect(() => {
     const a = audio.current;
     if (!a) return;
-    if (phase === "paused") a.sleep();
-    else a.wake();
+    // пауза теперь — то же меню: музыка играет, шелест доски стихает сам
+    a.wake();
   }, [phase]);
   useEffect(() => {
-    const vis = () => (document.hidden ? audio.current?.sleep() : phaseRef.current !== "paused" && audio.current?.wake());
+    const vis = () => (document.hidden ? audio.current?.sleep() : audio.current?.wake());
     document.addEventListener("visibilitychange", vis);
     return () => {
       document.removeEventListener("visibilitychange", vis);
@@ -116,10 +120,19 @@ export default function SafariApp() {
 
   const char = getCharacter(save.char);
 
+  /** новый забег (или фон меню) вместо старого; время суток и погода переходят в него —
+      не сбрасываются после проигрыша */
+  const replaceRun = (next: RunState) => {
+    const prev = look.current;
+    const prevTime = run.current?.time ?? 0;
+    run.current = next;
+    const lk = newLook(next.terrain.seed);
+    if (prev) carryEnv(prev, prevTime, lk);
+    look.current = lk;
+  };
   /* фон меню: тот же склон, герой катится сам в дзен-режиме */
   const demo = useCallback((charId?: string) => {
-    run.current = newRun({ charId: charId || saveRef.current.char, board: saveRef.current.board, zen: true });
-    look.current = newLook(run.current.terrain.seed);
+    replaceRun(newRun({ charId: charId || saveRef.current.char, board: saveRef.current.board, zen: true }));
   }, []);
   useEffect(() => {
     if (ready && !run.current) demo();
@@ -131,8 +144,7 @@ export default function SafariApp() {
     const s = saveRef.current;
     const buffs: Partial<Record<BuffId, boolean>> = {};
     if (!zen) for (const b of BUFFS) buffs[b.id] = !!s.equip[b.id] && (s.buffs[b.id] || 0) > 0;
-    run.current = newRun({ charId: s.char, board: s.board, zen, buffs });
-    look.current = newLook(run.current.terrain.seed);
+    replaceRun(newRun({ charId: s.char, board: s.board, zen, buffs }));
     input.current = { down: false, pressed: false };
     setResult(null);
     // задания в замедлении — только в обычном режиме и пока они есть
@@ -311,7 +323,7 @@ export default function SafariApp() {
     wakeSound();
     const ph = phaseRef.current;
     // в магазине нажатия не запускают забег
-    if (ph === "menu" && viewRef.current === "shop") return;
+    if ((ph === "menu" || ph === "paused") && viewRef.current === "shop") return;
     if (ph === "menu" || ph === "over") return start();
     if (ph === "paused") return setPhase("play");
     // нажатие во время показа заданий сразу возвращает нормальное время
@@ -329,7 +341,7 @@ export default function SafariApp() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === "Escape" && phaseRef.current === "menu" && viewRef.current === "shop") return setView("main");
+      if (e.code === "Escape" && (phaseRef.current === "menu" || phaseRef.current === "paused") && viewRef.current === "shop") return setView("main");
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Enter") {
         e.preventDefault();
         press();
@@ -424,7 +436,8 @@ export default function SafariApp() {
       setSave({ ...save, coins: save.coins - b.price, boards: [...save.boards, b.id], board: b.id });
     }
     // фон меню сразу показывает новую доску
-    if (run.current && phase !== "play" && phase !== "paused") run.current.board = b.id;
+    // и на паузе — доска только для вида, её можно сменить прямо посреди забега
+    if (run.current && phase !== "play") run.current.board = b.id;
   };
   const toggleEquip = (id: BuffId) => setSave({ ...save, equip: { ...save.equip, [id]: !save.equip[id] } });
   const unlockState = (c: Character) => {
@@ -455,6 +468,7 @@ export default function SafariApp() {
   const allDone = save.level > LEVELS.length;
 
   const inRun = phase === "play" || phase === "paused";
+  const paused = phase === "paused";
   const records = (
     <p className="safari-small">
       Рекорд: {fmt(save.best)} очков · дальше всех: {fmt(save.bestDistance)} м · забегов: {save.runs}
@@ -504,7 +518,7 @@ export default function SafariApp() {
 
         {inRun ? (
           <>
-            {!zen && (
+            {!zen && !paused && (
               <div className="safari-hud wide-corner">
                 <span className="hud-score">{fmt(hud.score)}</span>
                 <span className="hud-right">
@@ -550,39 +564,38 @@ export default function SafariApp() {
                 </span>
               </div>
             )}
-            {!zen && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
+            {!zen && !paused && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
             {intro && phase === "play" && (
               <div className="safari-intro" aria-live="polite">
                 <b>Задания · уровень {save.level}</b>
                 <MissionList save={save} missions={missions} />
               </div>
             )}
-            {phase === "paused" && (
-              <div className="safari-overlay">
-                <h2>Пауза</h2>
-                <p>Нажмите, чтобы продолжить</p>
-              </div>
-            )}
           </>
-        ) : phase === "menu" && view === "main" ? (
-          /* ---------- главное меню: старт слева, задания справа ---------- */
+        ) : null}
+        {(phase === "menu" || phase === "paused") && view === "main" ? (
+          /* ---------- главное меню (и оно же — пауза): старт слева, задания справа ---------- */
           <div className="safari-menu">
             <div className="safari-menu-main">
-              <h2>Земли Ыш сафари</h2>
+              <h2>{paused ? "Пауза" : "Земли Ыш сафари"}</h2>
               <p className="safari-hint">
                 <b>Тап</b> — прыжок, <b>держите</b> — сальто назад.
                 <span className="safari-more"> Сзади катится лавина из листьев — не отставайте.</span>
               </p>
-              <div className="safari-modes" data-ui>
-                <button className={!zen ? "on" : undefined} onClick={() => setZen(false)}>
-                  Обычный
-                </button>
-                <button className={zen ? "on" : undefined} onClick={() => setZen(true)}>
-                  Дзен
-                </button>
-              </div>
-              <button className="safari-go" onClick={start}>
-                Поехали!
+              {paused ? (
+                <p className="safari-small">{zen ? "Дзен-режим" : `Сейчас: ${fmt(hud.score)} очков · ${fmt(hud.dist)} м`}</p>
+              ) : (
+                <div className="safari-modes" data-ui>
+                  <button className={!zen ? "on" : undefined} onClick={() => setZen(false)}>
+                    Обычный
+                  </button>
+                  <button className={zen ? "on" : undefined} onClick={() => setZen(true)}>
+                    Дзен
+                  </button>
+                </div>
+              )}
+              <button className="safari-go" onClick={paused ? () => setPhase("play") : start}>
+                {paused ? "Продолжить" : "Поехали!"}
               </button>
               <div className="safari-menu-row">
                 <button className="safari-btn" onClick={() => setView("shop")}>
@@ -592,9 +605,24 @@ export default function SafariApp() {
                   <Coin size={18} /> {fmt(save.coins)}
                 </span>
               </div>
-              <p className="safari-who">
-                {char.name}: {char.skill}
-              </p>
+              {paused ? (
+                <button
+                  className="safari-link"
+                  onClick={() => {
+                    const r = run.current;
+                    if (!r) return;
+                    r.over = true;
+                    r.end = "quit";
+                    finish(r);
+                  }}
+                >
+                  Закончить забег
+                </button>
+              ) : (
+                <p className="safari-who">
+                  {char.name}: {char.skill}
+                </p>
+              )}
             </div>
             <div className="safari-menu-card" data-ui>
               {zen ? (
@@ -613,7 +641,7 @@ export default function SafariApp() {
               )}
             </div>
           </div>
-        ) : phase === "menu" ? (
+        ) : phase === "menu" || phase === "paused" ? (
           /* ---------- магазин: бафы, герои, доски ---------- */
           <div className="safari-shop" data-ui>
             <div className="safari-shop-top">
@@ -723,9 +751,10 @@ export default function SafariApp() {
             </div>
           </div>
         ) : (
+          phase === "over" &&
           result && (
             <div className="safari-overlay">
-              <h2>{result.zen ? "Хорошо покатались" : result.end === "chasm" ? "Упал в пропасть!" : "Лавина накрыла!"}</h2>
+              <h2>{result.zen ? "Хорошо покатались" : result.end === "chasm" ? "Упал в пропасть!" : result.end === "quit" ? "Забег окончен" : "Лавина накрыла!"}</h2>
               {!result.zen && (
                 <>
                   <p className="safari-big">{fmt(result.score)} очков</p>
