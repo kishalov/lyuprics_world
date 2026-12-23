@@ -3,7 +3,7 @@
    Всё хранится в браузере (localStorage), как и в «Охоте за вещичками».
    ===================================================================== */
 
-import { BUFFS, CHARACTERS, LEVELS, levelReward, type BuffId, type Mission } from "./content";
+import { BOARDS, BUFFS, CHARACTERS, LEVELS, levelReward, type BuffId, type Mission } from "./content";
 import type { RunStats } from "./engine";
 
 const KEY = "lyupriki:safari";
@@ -26,6 +26,9 @@ export interface SafariSave {
   /** купленные бафы (штук) и какие взять в следующий забег */
   buffs: Partial<Record<BuffId, number>>;
   equip: Partial<Record<BuffId, boolean>>;
+  /** купленные доски и надетая (косметика) */
+  boards: string[];
+  board: string;
   sound: boolean;
 }
 
@@ -42,6 +45,8 @@ export const EMPTY_SAFARI: SafariSave = {
   char: CHARACTERS[0].id,
   buffs: {},
   equip: {},
+  boards: [BOARDS[0].id],
+  board: BOARDS[0].id,
   sound: true,
 };
 
@@ -53,6 +58,9 @@ export function loadSafari(): SafariSave {
     s.chars = s.chars.filter((id) => CHARACTERS.some((c) => c.id === id));
     if (!s.chars.length) s.chars = [CHARACTERS[0].id];
     if (!s.chars.includes(s.char)) s.char = s.chars[0];
+    s.boards = (s.boards || []).filter((id) => BOARDS.some((b) => b.id === id));
+    if (!s.boards.includes(BOARDS[0].id)) s.boards = [BOARDS[0].id, ...s.boards];
+    if (!s.boards.includes(s.board)) s.board = BOARDS[0].id;
     return s;
   } catch {
     return { ...EMPTY_SAFARI };

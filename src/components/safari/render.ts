@@ -7,6 +7,7 @@
 
 import { chasmAt, groundY, honeyAt, syrupAt, type Honey, type RunState } from "@/safari/engine";
 import { rng } from "@/safari/terrain";
+import { getBoard, type Board } from "@/safari/content";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
 export const VIEW_W = 960;
@@ -653,12 +654,10 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   }
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
-  // доска
-  ctx.beginPath();
-  ctx.roundRect(-26, -7, 52, 8, 4);
-  ctx.fillStyle = c.board;
-  ctx.fill();
-  ctx.stroke();
+  // доска (косметика: выбирается в магазине)
+  drawBoard(ctx, getBoard(s.board), c.board, s.time);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
   // ножки
   ctx.beginPath();
   ctx.moveTo(-7, -7);
@@ -1087,5 +1086,187 @@ function drawChasm(ctx: CanvasRenderingContext2D, s: RunState, a: number, w: num
     ctx.arc(x0 + (k ? -1 : 1) * t * 12, y0 + 0.5 * 900 * t * t, 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/* ---------- доски ---------- */
+
+/** контур доски: обычная — скруглённая планка, лепесток и листик — острые */
+function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
+  ctx.beginPath();
+  if (b.pattern === "petal") {
+    ctx.moveTo(-24, -7);
+    ctx.quadraticCurveTo(10, -9, 31, -10);
+    ctx.quadraticCurveTo(22, 1, -22, 1);
+    ctx.quadraticCurveTo(-29, -3, -24, -7);
+  } else if (b.pattern === "leaf") {
+    ctx.moveTo(-27, -3);
+    ctx.quadraticCurveTo(-6, -11, 29, -4);
+    ctx.quadraticCurveTo(-4, 4, -27, -3);
+  } else ctx.roundRect(-26, -7, 52, 8, 4);
+}
+
+/** доска в своих координатах: середина по x — 0, верх — y −7, низ — y 1.
+    own — цвет «родной» доски героя, t — время (для мерцания и переливов) */
+export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, own: string, t: number, outline = 3) {
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  // стебелёк у листика торчит сзади
+  if (b.pattern === "leaf") {
+    ctx.beginPath();
+    ctx.moveTo(-26, -3);
+    ctx.quadraticCurveTo(-32, -3, -35, -7);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = b.accent;
+    ctx.stroke();
+  }
+  boardPath(ctx, b);
+  if (b.pattern === "rainbow") {
+    const g = ctx.createLinearGradient(-26, 0, 26, 0);
+    for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, `hsl(${(i * 55 + t * 70) % 360}, 80%, 68%)`);
+    ctx.fillStyle = g;
+  } else if (b.pattern === "gold") {
+    const g = ctx.createLinearGradient(0, -7, 0, 1);
+    g.addColorStop(0, "#ffe27a");
+    g.addColorStop(1, "#d39d22");
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = b.pattern === "own" ? own : b.base;
+  ctx.fill();
+
+  // узор — внутри контура
+  ctx.save();
+  boardPath(ctx, b);
+  ctx.clip();
+  ctx.fillStyle = b.accent;
+  ctx.strokeStyle = b.accent;
+  switch (b.pattern) {
+    case "dots":
+      for (let x = -22; x <= 24; x += 7) {
+        ctx.beginPath();
+        ctx.arc(x, (x / 7) % 2 ? -4.5 : -1.5, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    case "stripes":
+      ctx.lineWidth = 3.5;
+      for (let x = -34; x <= 30; x += 9) {
+        ctx.beginPath();
+        ctx.moveTo(x, 2);
+        ctx.lineTo(x + 8, -8);
+        ctx.stroke();
+      }
+      break;
+    case "petal":
+      ctx.lineWidth = 1.3;
+      for (const k of [-0.5, 0, 0.5]) {
+        ctx.beginPath();
+        ctx.moveTo(-22, -3);
+        ctx.quadraticCurveTo(2, -4 + k * 4, 26, -8 + k * 3);
+        ctx.stroke();
+      }
+      break;
+    case "leaf":
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-26, -3);
+      ctx.quadraticCurveTo(0, -5, 28, -4);
+      ctx.stroke();
+      for (let x = -16; x <= 18; x += 8) {
+        ctx.beginPath();
+        ctx.moveTo(x, -4);
+        ctx.lineTo(x + 5, -9);
+        ctx.moveTo(x, -4);
+        ctx.lineTo(x + 5, 1);
+        ctx.stroke();
+      }
+      break;
+    case "flame":
+      // языки пламени тянутся от носа назад и чуть колышутся
+      for (let i = 0; i < 3; i++) {
+        const y = -5 + i * 2.2;
+        const len = 20 + i * 5 + Math.sin(t * 9 + i) * 2;
+        ctx.beginPath();
+        ctx.moveTo(26, y);
+        ctx.quadraticCurveTo(26 - len * 0.5, y - 3.5, 26 - len, y + 0.5);
+        ctx.quadraticCurveTo(26 - len * 0.45, y + 2.5, 26, y + 1.5);
+        ctx.fillStyle = i === 1 ? "#ff8a3d" : b.accent;
+        ctx.fill();
+      }
+      break;
+    case "honey":
+      ctx.lineWidth = 1.3;
+      for (let col = 0; col < 9; col++) {
+        const cx = -24 + col * 6;
+        const cy = col % 2 ? -1.5 : -5;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          ctx[k ? "lineTo" : "moveTo"](cx + Math.cos(a) * 3.2, cy + Math.sin(a) * 3.2);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      break;
+    case "syrup":
+      // розовая полоса сверху и подтёки вниз
+      ctx.fillRect(-27, -8, 54, 3.2);
+      for (const [x, l] of [
+        [-18, 3.5],
+        [-7, 5],
+        [5, 2.8],
+        [16, 4.6],
+      ]) {
+        ctx.beginPath();
+        ctx.roundRect(x - 1.5, -6, 3, l + 1, 1.5);
+        ctx.fill();
+      }
+      break;
+    case "stars":
+      for (const [x, y, ph] of [
+        [-19, -4, 0],
+        [-9, -2, 1.7],
+        [0, -5, 3.1],
+        [10, -2.5, 0.9],
+        [19, -4.5, 2.3],
+      ]) {
+        const r = 1.2 + 1.3 * (0.5 + 0.5 * Math.sin(t * 4 + ph));
+        ctx.beginPath();
+        ctx.moveTo(x, y - r * 1.6);
+        ctx.lineTo(x + r * 0.45, y - r * 0.45);
+        ctx.lineTo(x + r * 1.6, y);
+        ctx.lineTo(x + r * 0.45, y + r * 0.45);
+        ctx.lineTo(x, y + r * 1.6);
+        ctx.lineTo(x - r * 0.45, y + r * 0.45);
+        ctx.lineTo(x - r * 1.6, y);
+        ctx.lineTo(x - r * 0.45, y - r * 0.45);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    case "gold": {
+      // блик пробегает по доске
+      const k = ((t * 0.6) % 1.6) - 0.3;
+      const x = -30 + k * 60;
+      ctx.fillStyle = "rgba(255, 252, 225, .85)";
+      ctx.beginPath();
+      ctx.moveTo(x, 2);
+      ctx.lineTo(x + 6, 2);
+      ctx.lineTo(x + 12, -8);
+      ctx.lineTo(x + 6, -8);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+  }
+  // мягкий блик сверху у всех досок
+  ctx.fillStyle = "rgba(255, 255, 255, .28)";
+  ctx.fillRect(-27, -8, 54, 2.5);
+  ctx.restore();
+
+  boardPath(ctx, b);
+  ctx.lineWidth = outline;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
   ctx.restore();
 }
