@@ -224,6 +224,8 @@ export type SafariEvent =
 export interface RunState {
   terrain: Terrain;
   char: Character;
+  /** доска — только для вида */
+  board: string;
   zen: boolean;
   buffs: Record<BuffId, boolean>;
   rider: Rider;
@@ -275,7 +277,7 @@ export interface Input {
   pressed: boolean;
 }
 
-export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buffs?: Partial<Record<BuffId, boolean>> }): RunState {
+export function newRun(opts: { seed?: number; charId: string; board?: string; zen?: boolean; buffs?: Partial<Record<BuffId, boolean>> }): RunState {
   const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
   const terrain = makeTerrain(seed);
   const buffs = { shield: false, magnet: false, wind: false, ...opts.buffs };
@@ -284,6 +286,7 @@ export function newRun(opts: { seed?: number; charId: string; zen?: boolean; buf
   return {
     terrain,
     char: getCharacter(opts.charId),
+    board: opts.board || "own",
     zen: !!opts.zen,
     buffs,
     rider: { x, y: terrain.y(x), vx: speed, vy: 0, speed, angle: Math.atan(terrain.slope(x)), angVel: 0, grounded: true, rot: 0, airTime: 0, hold: 0 },

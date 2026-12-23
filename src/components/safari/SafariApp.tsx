@@ -10,10 +10,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "../game/game.css";
 import "./safari.css";
-import { BUFFS, CHARACTERS, LEVELS, getCharacter, type BuffId, type Character } from "@/safari/content";
+import { BOARDS, BUFFS, CHARACTERS, LEVELS, getCharacter, type Board, type BuffId, type Character } from "@/safari/content";
 import { AVALANCHE, DT, PHYS, PICKUP, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
-import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, drawBoard, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 type Tab = "play" | "missions" | "shop" | "heroes";
 type Phase = "menu" | "play" | "paused" | "over";
@@ -75,7 +75,7 @@ export default function SafariApp() {
 
   /* фон меню: тот же склон, герой катится сам в дзен-режиме */
   const demo = useCallback(() => {
-    run.current = newRun({ charId: saveRef.current.char, zen: true });
+    run.current = newRun({ charId: saveRef.current.char, board: saveRef.current.board, zen: true });
     look.current = newLook(run.current.terrain.seed);
   }, []);
   useEffect(() => {
@@ -88,7 +88,7 @@ export default function SafariApp() {
     const s = saveRef.current;
     const buffs: Partial<Record<BuffId, boolean>> = {};
     if (!zen) for (const b of BUFFS) buffs[b.id] = !!s.equip[b.id] && (s.buffs[b.id] || 0) > 0;
-    run.current = newRun({ charId: s.char, zen, buffs });
+    run.current = newRun({ charId: s.char, board: s.board, zen, buffs });
     look.current = newLook(run.current.terrain.seed);
     input.current = { down: false, pressed: false };
     setResult(null);
@@ -289,6 +289,16 @@ export default function SafariApp() {
     const b = BUFFS.find((x) => x.id === id)!;
     if (save.coins < b.price) return;
     setSave({ ...save, coins: save.coins - b.price, buffs: { ...save.buffs, [id]: (save.buffs[id] || 0) + 1 }, equip: { ...save.equip, [id]: true } });
+  };
+  const buyBoard = (b: Board) => {
+    if (save.boards.includes(b.id)) {
+      setSave({ ...save, board: b.id });
+    } else {
+      if (save.coins < b.price) return;
+      setSave({ ...save, coins: save.coins - b.price, boards: [...save.boards, b.id], board: b.id });
+    }
+    // фон меню сразу показывает новую доску
+    if (run.current && phase !== "play" && phase !== "paused") run.current.board = b.id;
   };
   const toggleEquip = (id: BuffId) => setSave({ ...save, equip: { ...save.equip, [id]: !save.equip[id] } });
   const unlockState = (c: Character) => {
@@ -558,6 +568,31 @@ export default function SafariApp() {
               );
             })}
           </ul>
+
+          <h2 className="safari-sub">Доски</h2>
+          <p className="safari-small">Только для красоты — на езду не влияют. Подходят любому герою.</p>
+          <ul className="safari-cards safari-boards">
+            {BOARDS.map((b) => {
+              const own = save.boards.includes(b.id);
+              const on = save.board === b.id;
+              return (
+                <li key={b.id} className={on ? "picked" : undefined}>
+                  <BoardPreview board={b} own={char.board} />
+                  <b>{b.name}</b>
+                  <span>{b.about}</span>
+                  {own ? (
+                    <button className="safari-btn" disabled={on} onClick={() => buyBoard(b)}>
+                      {on ? "Надета" : "Надеть"}
+                    </button>
+                  ) : (
+                    <button className="safari-btn" disabled={save.coins < b.price} onClick={() => buyBoard(b)}>
+                      Купить · <Coin size={15} /> {b.price}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
 
@@ -621,4 +656,32 @@ function FeatherIcon() {
       </g>
     </svg>
   );
+}
+
+/** доска в карточке магазина: крупно, с живыми переливами и мерцанием */
+function BoardPreview({ board, own }: { board: Board; own: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = 180 * dpr;
+    cv.height = 56 * dpr;
+    const t0 = performance.now();
+    let raf = 0;
+    const live = ["rainbow", "gold", "stars", "flame"].includes(board.pattern);
+    const paint = () => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, 180, 56);
+      ctx.translate(90, 34);
+      ctx.scale(2.7, 2.7);
+      ctx.rotate(-0.08);
+      drawBoard(ctx, board, own, (performance.now() - t0) / 1000, 1.4);
+      if (live) raf = requestAnimationFrame(paint);
+    };
+    paint();
+    return () => cancelAnimationFrame(raf);
+  }, [board, own]);
+  return <canvas ref={ref} className="safari-board-pic" style={{ width: 180, height: 56 }} aria-hidden="true" />;
 }

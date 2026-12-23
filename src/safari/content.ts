@@ -29,6 +29,38 @@ export const CHARACTERS: Character[] = [
 ];
 export const getCharacter = (id: string) => CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
 
+/* ---------- доски ----------
+   Чистая косметика: на езду не влияют. Покупаются в магазине, надеваются любому герою.
+   «Родная» — бесплатная, цвета выбранного героя. Как рисуется каждый узор — в render.ts (drawBoard). */
+
+export type BoardPattern = "own" | "plain" | "stripes" | "dots" | "petal" | "leaf" | "flame" | "honey" | "syrup" | "stars" | "rainbow" | "gold";
+
+export interface Board {
+  id: string;
+  name: string;
+  about: string;
+  price: number;
+  pattern: BoardPattern;
+  /** основной цвет и цвет узора */
+  base: string;
+  accent: string;
+}
+
+export const BOARDS: Board[] = [
+  { id: "own", name: "Родная", about: "Своя у каждого героя.", price: 0, pattern: "own", base: "", accent: "" },
+  { id: "dots", name: "Горошек", about: "Мятная, в белый горошек.", price: 200, pattern: "dots", base: "#9fd9c4", accent: "#fffdf8" },
+  { id: "stripes", name: "Полосатая", about: "Жёлтые и голубые полоски наискосок.", price: 250, pattern: "stripes", base: "#f6d55c", accent: "#8cc5dd" },
+  { id: "petal", name: "Лепесток", about: "Острая, розовая, с прожилками — как трамплины.", price: 350, pattern: "petal", base: "#f7b6cf", accent: "#e07aa5" },
+  { id: "leaf", name: "Листик", about: "Осенний лист — привет от лавины.", price: 350, pattern: "leaf", base: "#e99a45", accent: "#a85a1e" },
+  { id: "flame", name: "Огонёк", about: "Красная, с языками пламени.", price: 450, pattern: "flame", base: "#e0504f", accent: "#ffc34d" },
+  { id: "honey", name: "Соты", about: "Медовая, в шестиугольниках.", price: 500, pattern: "honey", base: "#f5b73a", accent: "#c98612" },
+  { id: "syrup", name: "Сиропная", about: "Облачно-белая, с розовыми подтёками.", price: 500, pattern: "syrup", base: "#fff1f6", accent: "#f27fb2" },
+  { id: "stars", name: "Звёздная ночь", about: "Тёмно-синяя, звёздочки мерцают.", price: 700, pattern: "stars", base: "#2f3a6b", accent: "#ffe9a0" },
+  { id: "rainbow", name: "Радуга", about: "Цвета медленно переливаются.", price: 900, pattern: "rainbow", base: "#ffffff", accent: "#ffffff" },
+  { id: "gold", name: "Золотая", about: "Для самых богатых искателей. Блестит.", price: 1500, pattern: "gold", base: "#f2c84b", accent: "#fff6c4" },
+];
+export const getBoard = (id: string) => BOARDS.find((b) => b.id === id) || BOARDS[0];
+
 /* ---------- бафы (покупаются в магазине, берутся в забег) ---------- */
 
 export type BuffId = "shield" | "magnet" | "wind";
