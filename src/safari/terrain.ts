@@ -247,3 +247,17 @@ export function makeTerrain(seed: number): Terrain {
   const slope = (x: number) => (y(x + 1) - y(x - 1)) / 2;
   return { seed, y, slope, steepAt, basinAt, chasmAt };
 }
+
+/** стенка пропасти на глубине d ниже своего края: x стенки.
+    side = 1 — ближняя (левая) стенка, -1 — дальняя (правая). Стенки неровные, у края подмыты
+    и сужаются в глубину. По этой же форме рисуется пропасть и не даёт падающему герою заходить в землю. */
+export function chasmWallX(c: Chasm, d: number, side: 1 | -1) {
+  const x = side === 1 ? c.x : c.x + c.w;
+  const sd = side === 1 ? c.x * 0.013 : (c.x + c.w) * 0.017;
+  const conv = Math.min(c.w * 0.3, 110);
+  const undercut = -9 * Math.sin((Math.min(Math.max(d, 0), 70) / 70) * Math.PI); // край подмыт снизу
+  const narrow = conv * (1 - Math.exp(-Math.max(d, 0) / 210));
+  const noise = 8 * Math.sin(d / 37 + sd * 7) + 4 * Math.sin(d / 11 + sd * 13) + 2 * Math.sin(d / 5 + sd * 3);
+  return x + side * (undercut + narrow + noise);
+}
+

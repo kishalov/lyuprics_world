@@ -10,7 +10,7 @@
    ===================================================================== */
 
 import { getCharacter, type BuffId, type Character } from "./content";
-import { METER, makeTerrain, rng, type Chasm, type Terrain } from "./terrain";
+import { METER, chasmWallX, makeTerrain, rng, type Chasm, type Terrain } from "./terrain";
 
 export type { Chasm };
 
@@ -180,8 +180,13 @@ export const PICKUP = {
 };
 
 export const CHASM = {
-  /** насколько ниже дальнего (нижнего) края нужно провалиться, чтобы считалось падением, px */
-  fallDepth: 220,
+  /** насколько ниже дальнего (нижнего) края нужно провалиться, чтобы забег закончился, px
+      (герой к этому времени улетает вниз за экран, уменьшаясь) */
+  fallDepth: 560,
+  /** полуширина героя: настолько он не подходит к стенкам, пока падает, px */
+  fallHalf: 16,
+  /** предельная скорость падения в пропасть, px/с */
+  fallSpeed: 600,
   /** если на дальний край прилетел ниже его на столько — это стенка, а не приземление, px */
   wallGrace: 26,
 };
@@ -236,6 +241,8 @@ export interface RunState {
   syrups: Syrup[];
   pickups: Pickup[];
   chasms: Chasm[];
+  /** пропасть, в которую герой сейчас падает (уже не долетит) */
+  falling: Chasm | null;
   /** чем закончился забег */
   end?: "avalanche" | "chasm";
   /** сколько секунд ещё действуют магнит и пёрышко */
@@ -297,6 +304,7 @@ export function newRun(opts: { seed?: number; charId: string; board?: string; ze
     syrups: [],
     pickups: [],
     chasms: [],
+    falling: null,
     magnet: 0,
     feather: 0,
     syrupSeen: -1,
@@ -532,7 +540,7 @@ export function step(s: RunState, input: Input) {
     // не разогнался, лавина догоняла бы его сразу
     av.speed = s.knocked ? Math.max(AVALANCHE.minSpeed, av.avg * follow) : av.avg * follow;
     av.x = Math.max(av.x + av.speed * dt, p.x - AVALANCHE.maxGap);
-    if (av.x >= p.x) {
+    if (av.x >= p.x && !s.falling) {
       s.over = true;
       s.end = "avalanche";
       s.events.push({ t: "caught" });
@@ -637,11 +645,33 @@ export function step(s: RunState, input: Input) {
         p.vx = -40;
       }
     }
-    // провалился глубоко в пропасть
-    const ch = chasmAt(s, p.x);
-    if (ch && p.y > T.y(ch.x + ch.w) + CHASM.fallDepth) {
-      fellIn(s, ch);
-      return;
+    // провалился ниже дальнего края — уже не долетит: падает в пропасть
+    if (!s.falling) {
+      const ch = chasmAt(s, p.x);
+      if (ch && p.y > T.y(ch.x + ch.w) + CHASM.wallGrace) s.falling = ch;
+    }
+    if (s.falling) {
+      const c = s.falling;
+      // стенки не пускают: герой падает между ними и не заходит в землю
+      // (и не дальше краёв самой пропасти — иначе под героем оказалась бы земля)
+      const left = Math.max(c.x + 2, chasmWallX(c, p.y - T.y(c.x), 1) + CHASM.fallHalf);
+      const right = Math.min(c.x + c.w - 2, chasmWallX(c, p.y - T.y(c.x + c.w), -1) - CHASM.fallHalf);
+      p.vx *= Math.exp(-1.2 * dt);
+      // падает не камнем, а с предельной скоростью — чтобы было видно, как он улетает в глубину
+      p.vy = Math.min(p.vy, CHASM.fallSpeed);
+      if (right - left < 4) p.x = (left + right) / 2;
+      else if (p.x < left) {
+        p.x = left;
+        p.vx = Math.abs(p.vx) * 0.25;
+      } else if (p.x > right) {
+        p.x = right;
+        p.vx = -Math.abs(p.vx) * 0.25;
+      }
+      if (p.y > T.y(c.x + c.w) + CHASM.fallDepth) {
+        s.falling = null;
+        fellIn(s, c);
+        return;
+      }
     }
     // сальто — только если кнопку держат дольше короткого тапа
     const spinning = input.down && p.hold >= PHYS.holdToSpin;
