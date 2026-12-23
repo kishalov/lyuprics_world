@@ -5,7 +5,7 @@
    Когда появятся рисунки, меняются только функции этого файла.
    ===================================================================== */
 
-import { groundY, honeyAt, type RunState } from "@/safari/engine";
+import { groundY, honeyAt, type Honey, type RunState } from "@/safari/engine";
 import { rng } from "@/safari/terrain";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
@@ -49,6 +49,12 @@ export interface Look {
   ridges: Ridge[];
   /** подсказку про мёд уже показали в этом забеге */
   honeyHinted?: boolean;
+  /** круги по мёду: от отскоков, въезда и от доски на ходу */
+  ripples: { x: number; t0: number; amp: number }[];
+  /** медовые брызги */
+  drops: { x: number; y: number; vx: number; vy: number; r: number; t: number }[];
+  /** когда доска последний раз пустила волну на ходу */
+  wakeT: number;
 }
 
 interface Ridge {
@@ -78,6 +84,9 @@ export function newLook(seed: number): Look {
     popups: [],
     dust: [],
     debris: [],
+    ripples: [],
+    drops: [],
+    wakeT: 0,
     ridges: [ridge(0.06, "#b9a7d6", 250, 90, true), ridge(0.16, "#9d8ac4", 320, 60), ridge(0.3, "#8fb07a", 395, 38)],
   };
 }
@@ -103,6 +112,38 @@ export function moveCamera(look: Look, s: RunState, dt: number) {
 export function addDebris(look: Look, x: number, y: number) {
   for (let i = 0; i < 9; i++)
     look.debris.push({ x, y, vx: 80 + Math.random() * 260, vy: -150 - Math.random() * 260, r: 4 + Math.random() * 6, spin: Math.random() * 6, t: 0 });
+}
+
+/** всплеск мёда: волна, расходящаяся от точки, и брызги (strength — высота волны, px) */
+export function addSplash(look: Look, s: RunState, x: number, strength: number) {
+  const h = honeyAt(s, x);
+  if (!h) return;
+  look.ripples.push({ x, t0: s.time, amp: strength });
+  const n = Math.round(strength * 0.9);
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+    const v = 120 + Math.random() * strength * 22;
+    look.drops.push({ x: x + (Math.random() - 0.5) * 30, y: h.level, vx: Math.cos(a) * v * 0.7, vy: Math.sin(a) * v, r: 2.5 + Math.random() * 3.5, t: 0 });
+  }
+}
+
+/** смещение поверхности мёда вниз (px) в точке x: лёгкая зыбь + круги от всплесков.
+    У берегов волны гаснут */
+export function honeyWave(look: Look, s: RunState, h: Honey, x: number) {
+  const t = s.time;
+  const shore = Math.max(0, Math.min(1, (x - h.x) / 45, (h.x + h.len - x) / 45));
+  let d = 1.6 * Math.sin(x / 55 + t * 2.2) + 0.9 * Math.sin(x / 21 - t * 3.1) + 0.6 * Math.sin(x / 97 + t * 1.3);
+  for (const r of look.ripples) {
+    if (r.x < h.x || r.x > h.x + h.len) continue;
+    const age = t - r.t0;
+    const dist = Math.abs(x - r.x);
+    // ямка в месте удара, которая потом раскачивается вверх-вниз
+    d += r.amp * Math.exp(-age * 2.4) * Math.cos(age * 9) * Math.exp(-((dist / 48) ** 2));
+    // расходящийся вал: мёд густой, волна идёт медленно и быстро гаснет
+    const off = dist - 150 * age;
+    d += -r.amp * 0.8 * Math.exp(-age * 1.3) * Math.exp(-((off / 60) ** 2)) * Math.cos(off / 14);
+  }
+  return d * shore;
 }
 
 export function addPopup(look: Look, s: RunState, text: string, color: string, sub?: string) {
@@ -256,46 +297,38 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     ctx.stroke();
   }
 
-  // медовые озёра: мёд заполняет впадину ровной гладью
+  // медовые озёра: мёд заполняет впадину гладью, по которой бегут волны
+  look.ripples = look.ripples.filter((r) => s.time - r.t0 < 3.5);
+  const onHoney = p.grounded ? honeyAt(s, p.x) : null;
+  if (onHoney && s.time - look.wakeT > 0.22) {
+    // доска на ходу пускает мелкую волну
+    look.wakeT = s.time;
+    look.ripples.push({ x: p.x, t0: s.time, amp: 2.5 });
+  }
   for (const h of s.honey) {
     const end = h.x + h.len;
     if (end < x0 - 20 || h.x > x1 + 20) continue;
     const L = h.level;
+    const surf: [number, number][] = [];
+    for (let x = h.x; x < end; x += 5) surf.push([x, L + honeyWave(look, s, h, x)]);
+    surf.push([end, L]);
     let bottom = L;
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(h.x, L);
-    ctx.lineTo(end, L);
+    for (const [x, y] of surf) ctx.lineTo(x, y);
     for (let x = end; x >= h.x; x -= 6) {
       const y = s.terrain.y(x) + 2;
       bottom = Math.max(bottom, y);
       ctx.lineTo(x, y);
     }
     ctx.closePath();
-    const hg = ctx.createLinearGradient(0, L, 0, bottom);
+    const hg = ctx.createLinearGradient(0, L - 10, 0, bottom);
     hg.addColorStop(0, "#ffd36a");
     hg.addColorStop(0.35, "#f5b73a");
     hg.addColorStop(1, "#d98a17");
     ctx.fillStyle = hg;
     ctx.fill();
-    // тёмная кромка гладью
-    ctx.beginPath();
-    ctx.moveTo(h.x, L);
-    ctx.lineTo(end, L);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    // блики на поверхности: плывут медленно
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "rgba(255, 250, 225, .85)";
-    for (let i = 0; i < Math.max(1, Math.floor(h.len / 220)); i++) {
-      const bx = h.x + 30 + ((i * 220 + s.time * 12) % Math.max(60, h.len - 90));
-      ctx.beginPath();
-      ctx.moveTo(bx, L + 6);
-      ctx.lineTo(bx + 34, L + 6);
-      ctx.stroke();
-    }
     // пузырьки в толще
     ctx.fillStyle = "rgba(255, 236, 170, .55)";
     for (let i = 0; i < h.len / 90; i++) {
@@ -307,8 +340,62 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
       ctx.arc(bx, by, 3 + (i % 3), 0, Math.PI * 2);
       ctx.fill();
     }
+    // светлая полоса под гребнями: на вершинах волн мёд светлее
+    ctx.beginPath();
+    surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y + 5) : ctx.moveTo(x, y + 5)));
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(255, 244, 200, .55)";
+    ctx.stroke();
+    // тёмная кромка по волнам
+    ctx.beginPath();
+    surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    // блики плывут по гребням
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255, 252, 235, .9)";
+    for (let i = 0; i < Math.max(1, Math.floor(h.len / 200)); i++) {
+      const bx = h.x + 30 + ((i * 200 + s.time * 12) % Math.max(60, h.len - 90));
+      ctx.beginPath();
+      for (let k = 0; k <= 6; k++) {
+        const x = bx + k * 6;
+        const y = L + honeyWave(look, s, h, x) + 6;
+        if (k) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
+  // медовые брызги
+  ctx.fillStyle = "#f5b73a";
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  for (const d of look.drops) {
+    d.t += dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vy += 1100 * dt;
+    ctx.beginPath();
+    // капля вытягивается по направлению полёта
+    const a = Math.atan2(d.vy, d.vx);
+    ctx.ellipse(d.x, d.y, d.r * 1.4, d.r, a, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  look.drops = look.drops.filter((d) => {
+    const h = honeyAt(s, d.x);
+    const floor = h ? h.level : groundY(s, d.x);
+    if (d.t > 0.1 && d.y > floor) {
+      // упала обратно в мёд — маленький кружок
+      if (h && d.r > 4.5) look.ripples.push({ x: d.x, t0: s.time, amp: 1.5 });
+      return false;
+    }
+    return d.t < 2;
+  });
 
   // монетки (сплющиваются — будто крутятся)
   const spinK = Math.abs(Math.sin(s.time * 4));
@@ -367,7 +454,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.globalAlpha = 1;
   look.debris = look.debris.filter((d) => d.t < 1.2);
 
+  // на мёде герой покачивается вместе с волнами
+  const bob = onHoney ? honeyWave(look, s, onHoney, p.x) : 0;
+  ctx.translate(0, bob);
   drawRider(ctx, s);
+  ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
 
   // всплывающие надписи

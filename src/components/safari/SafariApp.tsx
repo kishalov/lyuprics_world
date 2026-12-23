@@ -13,7 +13,7 @@ import "./safari.css";
 import { BUFFS, CHARACTERS, LEVELS, getCharacter, type BuffId, type Character } from "@/safari/content";
 import { AVALANCHE, DT, PHYS, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
-import { VIEW_H, VIEW_W, addDebris, addPopup, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 type Tab = "play" | "missions" | "shop" | "heroes";
 type Phase = "menu" | "play" | "paused" | "over";
@@ -164,11 +164,13 @@ export default function SafariApp() {
               addPopup(lk, s, title, e.flips ? "#e0604f" : "#2d8d5f", sub);
             } else if (e.t === "steep") addPopup(lk, s, "Крутой спуск!", "#3b6fb5");
             else if (e.t === "sticky") {
+              addSplash(lk, s, s.rider.x, 6);
               // подсказку под надписью — только в первый раз за забег
               addPopup(lk, s, "Липко!", "#c98612", !lk.honeyHinted ? "мёд тормозит — прыгайте на него сверху" : undefined);
               lk.honeyHinted = true;
             }
             else if (e.t === "honey") {
+              addSplash(lk, s, s.rider.x, 22 + Math.min(3, e.flips) * 4);
               const title = e.flips ? `Сальто ×${e.flips} в мёд!` : "Медовый прыжок!";
               addPopup(lk, s, title, "#c98612", s.zen ? undefined : `+${e.points}${e.combo > 1 ? ` · комбо ×${e.combo}` : ""}`);
             } else if (e.t === "ramp" && !s.zen) addPopup(lk, s, "Трамплин!", "#b06a2e");
