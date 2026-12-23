@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "../game/game.css";
 import "./safari.css";
 import { BUFFS, CHARACTERS, LEVELS, getCharacter, type BuffId, type Character } from "@/safari/content";
-import { DT, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
+import { AVALANCHE, DT, PHYS, kmh, newRun, step, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { VIEW_H, VIEW_W, addDebris, addPopup, draw, moveCamera, newLook, setHandFont, type Look } from "./render";
 
@@ -43,7 +43,7 @@ export default function SafariApp() {
   const [tab, setTab] = useState<Tab>("play");
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
-  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0 });
+  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, knocked: false, getUp: 0, danger: 0 });
   const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean }) | null>(null);
 
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -165,7 +165,10 @@ export default function SafariApp() {
             } else if (e.t === "steep") addPopup(lk, s, "Крутой спуск!", "#3b6fb5");
             else if (e.t === "ramp" && !s.zen) addPopup(lk, s, "Трамплин!", "#b06a2e");
             else if (e.t === "shield") addPopup(lk, s, "Термосок спас!", "#3b8fb5");
-            else if (e.t === "smash") addPopup(lk, s, e.power ? "Вдребезги!" : "Бац!", "#8a6a4a", e.points && !s.zen ? `+${e.points}` : undefined);
+            else if (e.t === "smash" && e.by !== "fall") addPopup(lk, s, e.by === "power" ? "Вдребезги!" : "Бац!", "#8a6a4a", e.points && !s.zen ? `+${e.points}` : undefined);
+            if (e.t === "tap" || e.t === "knock" || e.t === "getup") hudT = 1; // табло подъёма обновить сразу
+            if (e.t === "knock") addPopup(lk, s, "Упал!", "#e0604f", "тапайте, чтобы подняться");
+            else if (e.t === "getup") addPopup(lk, s, "Подъём!", "#2d8d5f");
             else if (e.t === "power") addPopup(lk, s, "Неуязвимость!", "#d18a12", `${e.secs} с — камни нипочём`);
             else if (e.t === "tumble") addPopup(lk, s, "Кувырок", "#8a8277");
             else if (e.t === "rock" && !s.zen) addPopup(lk, s, "+20", "#6b5f55");
@@ -194,7 +197,19 @@ export default function SafariApp() {
       hudT += dt;
       if (hudT > 0.1 && ph === "play") {
         hudT = 0;
-        setHud({ score: s.stats.score, coins: s.stats.coins, dist: s.stats.distance, combo: s.combo, kmh: kmh(s), power: s.power > 0 ? s.power / s.powerFull : 0 });
+        // насколько близко лавина: 0 — далеко (на краю отпускания), 1 — вот-вот догонит
+        const gap = s.rider.x - s.avalanche.x;
+        setHud({
+          score: s.stats.score,
+          coins: s.stats.coins,
+          dist: s.stats.distance,
+          combo: s.combo,
+          kmh: kmh(s),
+          power: s.power > 0 ? s.power / s.powerFull : 0,
+          knocked: s.knocked,
+          getUp: s.getUp,
+          danger: s.zen ? 0 : Math.max(0, Math.min(1, 1 - (gap - 80) / (AVALANCHE.maxGap * 0.7))),
+        });
       }
       raf = requestAnimationFrame(frame);
     };
@@ -336,6 +351,11 @@ export default function SafariApp() {
                     <span>{fmt(hud.dist)} м</span>
                   </span>
                   {hud.combo > 1 && <span className="hud-combo">комбо ×{hud.combo}</span>}
+                  {hud.danger > 0.35 && (
+                    <span className="hud-avalanche" style={{ opacity: Math.min(1, (hud.danger - 0.35) * 2.5) }}>
+                      ← Лавина!
+                    </span>
+                  )}
                   {hud.power > 0 && (
                     <span className="hud-power" title="Неуязвимость: камни разбиваются">
                       <i style={{ width: `${hud.power * 100}%` }} />
@@ -343,6 +363,15 @@ export default function SafariApp() {
                   )}
                 </div>
               )}
+              {hud.knocked && phase === "play" && (
+                <div className="safari-getup" aria-live="assertive">
+                  <b>Тапайте, чтобы подняться!</b>
+                  <span className="safari-getup-bar">
+                    <i style={{ width: `${(hud.getUp / PHYS.getUpTaps) * 100}%` }} />
+                  </span>
+                </div>
+              )}
+              {!zen && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
               {intro && phase === "play" && (
                 <div className="safari-intro" aria-live="polite">
                   <b>Задания · уровень {save.level}</b>
@@ -383,7 +412,7 @@ export default function SafariApp() {
                 <b>Тап</b> — прыжок, <b>держите</b> — сальто назад.
                 <span className="safari-more">
                   <br />
-                  Приземляйтесь ровно по склону. Пробел, стрелка вверх или касание экрана.
+                  Сзади катится лавина из листьев — не отставайте. Упали — быстро тапайте, чтобы подняться.
                 </span>
               </p>
               <p className="safari-who">
@@ -409,7 +438,7 @@ export default function SafariApp() {
           ) : (
             result && (
               <div className="safari-overlay">
-                <h2>{result.zen ? "Хорошо покатались" : "Падение!"}</h2>
+                <h2>{result.zen ? "Хорошо покатались" : "Лавина накрыла!"}</h2>
                 {!result.zen && (
                   <>
                     <p className="safari-big">{fmt(result.score)} очков</p>

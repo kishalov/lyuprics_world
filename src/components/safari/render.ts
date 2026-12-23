@@ -42,7 +42,7 @@ export interface Look {
       всё время идёт вниз — иначе за долгий забег горы уезжали бы за край экрана */
   baseY: number | null;
   popups: Popup[];
-  /** снежная пыль из-под доски */
+  /** травинки и пыльца из-под доски */
   dust: { x: number; y: number; vx: number; vy: number; t: number }[];
   /** осколки разбитых камней */
   debris: { x: number; y: number; vx: number; vy: number; r: number; spin: number; t: number }[];
@@ -181,9 +181,10 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   for (let x = x0; x <= x1; x += 6) ctx.lineTo(x, s.terrain.y(x));
   ctx.lineTo(x1, bottom);
   ctx.closePath();
+  // травяной склон: сверху светлая трава, вглубь — темнее
   const g = ctx.createLinearGradient(0, cam.y, 0, bottom);
-  g.addColorStop(0, "#f7f3ea");
-  g.addColorStop(1, "#dcd2ec");
+  g.addColorStop(0, "#a9d387");
+  g.addColorStop(1, "#6f9e58");
   ctx.fillStyle = g;
   ctx.fill();
   ctx.beginPath();
@@ -191,39 +192,65 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.lineWidth = 4;
   ctx.strokeStyle = INK;
   ctx.stroke();
+  // травинки вдоль края склона (стоят на месте в мире, поэтому видно движение)
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#4f7f3c";
+  ctx.beginPath();
+  for (let x = Math.ceil(x0 / 23) * 23; x <= x1; x += 23) {
+    const k = Math.sin(x * 12.9898) * 43758.5453;
+    const r = k - Math.floor(k);
+    if (r < 0.45) continue;
+    const gy = s.terrain.y(x);
+    const h = 6 + r * 8;
+    ctx.moveTo(x - 3, gy + 1);
+    ctx.lineTo(x - 5, gy - h);
+    ctx.moveTo(x + 2, gy + 1);
+    ctx.lineTo(x + 4, gy - h * 0.8);
+  }
+  ctx.stroke();
 
-  // трамплины: дощатый подъём с обрывом на краю
+  // трамплины-лепестки: огромный лепесток лежит на склоне, кончик приподнят
   for (const rp of s.ramps) {
     const end = rp.x + rp.len;
     if (end < x0 - 20 || rp.x > x1 + 20) continue;
-    ctx.beginPath();
-    ctx.moveTo(rp.x, s.terrain.y(rp.x));
-    for (let x = rp.x; x <= end; x += 5) ctx.lineTo(x, groundY(s, x));
-    ctx.lineTo(end, groundY(s, end));
-    ctx.lineTo(end, s.terrain.y(end) + 3);
-    for (let x = end; x >= rp.x; x -= 10) ctx.lineTo(x, s.terrain.y(x) + 3);
-    ctx.closePath();
-    ctx.fillStyle = "#d9a066";
+    const tipY = groundY(s, end);
+    const restX = rp.x + rp.len * 0.55; // где низ лепестка ложится на землю
+    const petal = () => {
+      ctx.beginPath();
+      ctx.moveTo(rp.x - 6, s.terrain.y(rp.x - 6) + 2);
+      for (let x = rp.x; x <= end; x += 5) ctx.lineTo(x, groundY(s, x));
+      ctx.quadraticCurveTo(end + 14, tipY - 6, end + 6, tipY + 8); // скруглённый кончик
+      ctx.quadraticCurveTo(end - rp.len * 0.15, s.terrain.y(end) - rp.h * 0.15, restX, s.terrain.y(restX) + 2); // нижняя сторона
+      for (let x = restX; x >= rp.x - 6; x -= 10) ctx.lineTo(x, s.terrain.y(x) + 2);
+      ctx.closePath();
+    };
+    petal();
+    const pg = ctx.createLinearGradient(rp.x, 0, end, 0);
+    pg.addColorStop(0, "#f6c6d8");
+    pg.addColorStop(1, "#e98bb0");
+    ctx.fillStyle = pg;
     ctx.fill();
-    // доски
+    // прожилки
     ctx.save();
     ctx.clip();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = "rgba(28, 25, 23, .35)";
-    for (let x = rp.x + rp.len * 0.35; x < end; x += 26) {
-      ctx.beginPath();
-      ctx.moveTo(x, groundY(s, x) - 2);
-      ctx.lineTo(x, s.terrain.y(x) + 4);
-      ctx.stroke();
+    ctx.strokeStyle = "rgba(160, 60, 100, .35)";
+    ctx.beginPath();
+    for (let x = rp.x + 10; x <= end; x += 5) {
+      const y = groundY(s, x) + 10 + (x - rp.x) * 0.02;
+      if (x === rp.x + 10) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
     }
+    for (let i = 1; i <= 3; i++) {
+      const vx = rp.x + rp.len * (0.3 + i * 0.17);
+      ctx.moveTo(vx, groundY(s, vx) + 10);
+      ctx.lineTo(vx - 18, groundY(s, vx - 18) + 2);
+    }
+    ctx.stroke();
     ctx.restore();
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = INK;
-    ctx.beginPath();
-    ctx.moveTo(rp.x, s.terrain.y(rp.x));
-    for (let x = rp.x; x <= end; x += 5) ctx.lineTo(x, groundY(s, x));
-    ctx.lineTo(end, groundY(s, end));
-    ctx.lineTo(end, s.terrain.y(end) + 3);
+    petal();
     ctx.stroke();
   }
 
@@ -240,10 +267,10 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     ctx.stroke();
   }
 
-  // снежная пыль из-под доски
-  if (p.grounded && Math.random() < 0.7)
+  // травинки и пыльца из-под доски
+  if (p.grounded && s.rider.speed > 0 && Math.random() < 0.7)
     look.dust.push({ x: p.x - 10, y: p.y - 2, vx: -40 - Math.random() * 60, vy: -40 - Math.random() * 60, t: 0 });
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = "#d9efb8";
   for (const d of look.dust) {
     d.t += dt;
     d.x += d.vx * dt;
@@ -284,6 +311,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   look.debris = look.debris.filter((d) => d.t < 1.2);
 
   drawRider(ctx, s);
+  if (!s.zen) drawAvalanche(ctx, s, x0);
 
   // всплывающие надписи
   for (const pp of look.popups) {
@@ -311,13 +339,66 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.restore();
 }
 
+/** Лавина из листьев: стена из кружащихся листьев, передний край — s.avalanche.x */
+const LEAF_COLORS = ["#e7a33e", "#d9642f", "#f2c94c", "#8fb35a", "#c94f3f", "#b5c45e"];
+function drawAvalanche(ctx: CanvasRenderingContext2D, s: RunState, x0: number) {
+  const front = s.avalanche.x;
+  if (front < x0 - 260) return; // ещё далеко за левым краем
+  const H = 230; // высота вала над склоном
+  const t = s.time;
+  // тело вала: идёт вдоль склона от левого края экрана до фронта, верх и фронт волнистые
+  ctx.beginPath();
+  ctx.moveTo(x0 - 40, s.terrain.y(x0 - 40) + 6);
+  for (let x = x0 - 40; x < front - 30; x += 20) ctx.lineTo(x, s.terrain.y(x) - H + Math.sin(t * 3 + x * 0.03) * 12);
+  // передний край — сверху вниз, клубится
+  for (let y = 0; y <= H; y += 10) {
+    const k = y / H;
+    const bulge = Math.sin(t * 5 + y * 0.05) * 14 + Math.sin(t * 2.3 + y * 0.11) * 10 + k * 25;
+    const x = front - 30 + bulge;
+    ctx.lineTo(x, s.terrain.y(x) - (H - y));
+  }
+  // низ — по склону обратно к левому краю (вал лежит на траве, а не уходит под землю)
+  for (let x = front; x >= x0 - 40; x -= 20) ctx.lineTo(x, s.terrain.y(x) + 6);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(front - 400, 0, front + 30, 0);
+  g.addColorStop(0, "#9c4a2a");
+  g.addColorStop(0.6, "#d0703a");
+  g.addColorStop(1, "#e9a64b");
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  // кружащиеся листья по фронту и впереди него
+  const n = 46;
+  for (let i = 0; i < n; i++) {
+    const seed = Math.sin(i * 91.17) * 1000;
+    const fr = seed - Math.floor(seed);
+    const phase = t * (1.5 + fr * 2) + i;
+    const lx = front - 260 + ((i * 37 + t * 120 * (0.5 + fr)) % 330);
+    const ly = s.terrain.y(front) - 20 - ((i * 53) % H) + Math.sin(phase) * 18;
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(phase * 2);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = LEAF_COLORS[i % LEAF_COLORS.length];
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 /** временный герой: доска и фигурка цвета персонажа */
 function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
   const p = s.rider;
   const c = s.char;
   ctx.save();
   ctx.translate(p.x, p.y);
-  ctx.rotate(p.angle);
+  // упал — лежит на боку, слегка вздрагивает от тапов
+  ctx.rotate(p.angle + (s.knocked ? -1.35 + Math.sin(s.time * 30) * 0.03 * s.getUp : 0));
   // неуязвимость после комбо: золотое мерцающее сияние (последняя секунда — мигает)
   if (s.power > 0 && (s.power > 1 || Math.floor(s.time * 10) % 2 === 0)) {
     const r = 46 + Math.sin(s.time * 12) * 4;
