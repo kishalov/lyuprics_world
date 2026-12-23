@@ -256,42 +256,58 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     ctx.stroke();
   }
 
-  // медовые лужи: тонкий янтарный слой по склону, с бликом и каплями
+  // медовые озёра: мёд заполняет впадину ровной гладью
   for (const h of s.honey) {
     const end = h.x + h.len;
     if (end < x0 - 20 || h.x > x1 + 20) continue;
-    const thick = (x: number) => {
-      const t = (x - h.x) / h.len;
-      return 9 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))) ** 0.6 + 2;
-    };
+    const L = h.level;
+    let bottom = L;
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(h.x - 6, s.terrain.y(h.x - 6) + 2);
-    for (let x = h.x; x <= end; x += 6) ctx.lineTo(x, s.terrain.y(x) - thick(x));
-    ctx.lineTo(end + 6, s.terrain.y(end + 6) + 2);
-    for (let x = end; x >= h.x; x -= 12) ctx.lineTo(x, s.terrain.y(x) + 3);
+    ctx.moveTo(h.x, L);
+    ctx.lineTo(end, L);
+    for (let x = end; x >= h.x; x -= 6) {
+      const y = s.terrain.y(x) + 2;
+      bottom = Math.max(bottom, y);
+      ctx.lineTo(x, y);
+    }
     ctx.closePath();
-    const hg = ctx.createLinearGradient(0, s.terrain.y(h.x) - 12, 0, s.terrain.y(h.x) + 4);
-    hg.addColorStop(0, "#ffd66b");
-    hg.addColorStop(1, "#e69a1c");
+    const hg = ctx.createLinearGradient(0, L, 0, bottom);
+    hg.addColorStop(0, "#ffd36a");
+    hg.addColorStop(0.35, "#f5b73a");
+    hg.addColorStop(1, "#d98a17");
     ctx.fillStyle = hg;
     ctx.fill();
+    // тёмная кромка гладью
+    ctx.beginPath();
+    ctx.moveTo(h.x, L);
+    ctx.lineTo(end, L);
     ctx.lineWidth = 3;
     ctx.strokeStyle = INK;
     ctx.stroke();
-    // блик
-    ctx.beginPath();
-    for (let x = h.x + h.len * 0.2; x <= h.x + h.len * 0.55; x += 6) ctx[x === h.x + h.len * 0.2 ? "moveTo" : "lineTo"](x, s.terrain.y(x) - thick(x) + 3);
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = "rgba(255, 255, 255, .75)";
-    ctx.stroke();
-    // капли по краю
-    ctx.fillStyle = "#f2b33d";
-    for (const k of [0.15, 0.48, 0.8]) {
-      const dx = h.x + h.len * k;
+    // блики на поверхности: плывут медленно
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255, 250, 225, .85)";
+    for (let i = 0; i < Math.max(1, Math.floor(h.len / 220)); i++) {
+      const bx = h.x + 30 + ((i * 220 + s.time * 12) % Math.max(60, h.len - 90));
       ctx.beginPath();
-      ctx.ellipse(dx, s.terrain.y(dx) + 5 + Math.sin(s.time * 2 + k * 9) * 1.5, 3, 4.5, 0, 0, Math.PI * 2);
+      ctx.moveTo(bx, L + 6);
+      ctx.lineTo(bx + 34, L + 6);
+      ctx.stroke();
+    }
+    // пузырьки в толще
+    ctx.fillStyle = "rgba(255, 236, 170, .55)";
+    for (let i = 0; i < h.len / 90; i++) {
+      const bx = h.x + ((i * 97 + 40) % h.len);
+      const depth = s.terrain.y(bx) - L;
+      if (depth < 20) continue;
+      const by = L + depth * (0.35 + ((i * 37) % 50) / 100) - ((s.time * 6 + i * 13) % 12);
+      ctx.beginPath();
+      ctx.arc(bx, by, 3 + (i % 3), 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
   // монетки (сплющиваются — будто крутятся)
