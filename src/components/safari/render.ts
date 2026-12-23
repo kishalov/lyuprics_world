@@ -221,7 +221,17 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   // склон
   ctx.beginPath();
   ctx.moveTo(x0, bottom);
-  for (let x = x0; x <= x1; x += 6) ctx.lineTo(x, s.terrain.y(x));
+  for (let x = x0; x <= x1; x += 6) {
+    const c = s.terrain.chasmAt(x);
+    if (c && x > c.x && x < c.x + c.w) {
+      // у пропасти склон обрывается: спускаемся по ближней стенке и поднимаемся по дальней
+      const { L, R } = chasmFaces(s, c.x, c.w, bottom);
+      for (const [px, py] of L) ctx.lineTo(px, py);
+      for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+      x = c.x + c.w;
+    }
+    ctx.lineTo(x, s.terrain.y(x));
+  }
   ctx.lineTo(x1, bottom);
   ctx.closePath();
   // травяной склон: сверху светлая трава, вглубь — темнее
@@ -231,7 +241,23 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.fillStyle = g;
   ctx.fill();
   ctx.beginPath();
-  for (let x = x0; x <= x1; x += 6) ctx[x === x0 ? "moveTo" : "lineTo"](x, s.terrain.y(x));
+  let pen = false;
+  for (let x = x0; x <= x1; x += 6) {
+    const c = s.terrain.chasmAt(x);
+    if (c && x > c.x && x < c.x + c.w) {
+      // край пропасти — ровно в точке обрыва
+      if (pen) ctx.lineTo(c.x, s.terrain.y(c.x));
+      pen = false;
+      continue;
+    }
+    if (!pen) {
+      const c0 = s.terrain.chasmAt(x - 6);
+      if (c0 && x - 6 < c0.x + c0.w) ctx.moveTo(c0.x + c0.w, s.terrain.y(c0.x + c0.w));
+      else ctx.moveTo(x, s.terrain.y(x));
+      if (c0) ctx.lineTo(x, s.terrain.y(x));
+      pen = true;
+    } else ctx.lineTo(x, s.terrain.y(x));
+  }
   ctx.lineWidth = 4;
   ctx.strokeStyle = INK;
   ctx.stroke();
@@ -888,101 +914,177 @@ export function drawFeather(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.restore();
 }
 
-/** пропасть от a до a + w: расщелина уходит за низ экрана, по краям — земляные стенки с травяной кромкой */
-function drawChasm(ctx: CanvasRenderingContext2D, s: RunState, a: number, w: number, bottom: number) {
+/** пропасть: тёмный провал с неровными земляными стенками, которые сужаются в глубину,
+    подмытыми краями, нависающей травой, корнями и уступами. Дальний край ниже ближнего */
+function chasmFaces(s: RunState, a: number, w: number, bottom: number) {
   const T = s.terrain;
   const b = a + w;
   const ya = T.y(a);
   const yb = T.y(b);
-  // зазубренная стенка: x на глубине d от края (dir = 1 — левая стенка уходит вправо)
-  const jag = (x: number, y0: number, dir: number) => {
+  const conv = Math.min(w * 0.3, 110);
+  const seedA = a * 0.013;
+  const seedB = b * 0.017;
+  // стенка на глубине d от края: dir = 1 — левая (уходит вправо), -1 — правая
+  const face = (x: number, d: number, dir: number, sd: number) => {
+    const undercut = -9 * Math.sin((Math.min(d, 70) / 70) * Math.PI); // край подмыт снизу
+    const narrow = conv * (1 - Math.exp(-d / 210));
+    const noise = 8 * Math.sin(d / 37 + sd * 7) + 4 * Math.sin(d / 11 + sd * 13) + 2 * Math.sin(d / 5 + sd * 3);
+    return x + dir * (undercut + narrow + noise);
+  };
+  const depth = (y0: number) => Math.max(60, bottom + 60 - y0);
+  const path = (x: number, y0: number, dir: number, sd: number) => {
     const pts: [number, number][] = [];
-    for (let d = 0; y0 + d < bottom + 40; d += 26) {
-      const k = Math.sin((x + d) * 0.37) * 0.5 + 0.5;
-      pts.push([x + dir * (4 + k * 12 + Math.min(d, 260) * 0.05), y0 + d]);
-    }
-    pts.push([x + dir * 18, bottom + 40]);
+    const D = depth(y0);
+    for (let d = 0; d <= D; d += 8) pts.push([face(x, d, dir, sd), y0 + d]);
     return pts;
   };
-  const left = jag(a, ya, 1);
-  const right = jag(b, yb, -1);
+  const L = path(a, ya, 1, seedA);
+  const R = path(b, yb, -1, seedB);
+  return { L, R, face, ya, yb, seedA, seedB };
+}
+
+function drawChasm(ctx: CanvasRenderingContext2D, s: RunState, a: number, w: number, bottom: number) {
+  const b = a + w;
+  const { L, R, face, ya, yb, seedA, seedB } = chasmFaces(s, a, w, bottom);
+
   ctx.save();
-  // глубина: тёмная, внизу совсем чёрная
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  // провал между стенками: выше нижнего края — просто воздух, ниже — темнеет в глубину
+  const top = Math.max(ya, yb);
   ctx.beginPath();
-  ctx.moveTo(a - 2, ya - 3);
-  for (let x = a; x <= b; x += 6) ctx.lineTo(x, T.y(x) - 3);
-  ctx.lineTo(b + 2, yb - 3);
-  ctx.lineTo(b + 2, bottom + 40);
-  ctx.lineTo(a - 2, bottom + 40);
+  const Lb = L.filter(([, y]) => y >= top - 30);
+  const Rb = R.filter(([, y]) => y >= top - 30);
+  Lb.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  for (let i = Rb.length - 1; i >= 0; i--) ctx.lineTo(Rb[i][0], Rb[i][1]);
   ctx.closePath();
-  const g = ctx.createLinearGradient(0, Math.min(ya, yb), 0, Math.min(ya, yb) + 360);
-  g.addColorStop(0, "#5b4a6e");
-  g.addColorStop(0.45, "#2e2338");
-  g.addColorStop(1, "#140f19");
+  const g = ctx.createLinearGradient(0, top - 30, 0, top + 360);
+  g.addColorStop(0, "rgba(91, 74, 110, 0)");
+  g.addColorStop(0.14, "rgba(76, 60, 94, .85)");
+  g.addColorStop(0.45, "#2a2033");
+  g.addColorStop(1, "#110c15");
   ctx.fillStyle = g;
   ctx.fill();
-  // земляные стенки
-  const wall = (x: number, y0: number, pts: [number, number][]) => {
+
+  // в глубине клубится туман
+  ctx.fillStyle = "rgba(185, 167, 214, .12)";
+  for (let i = 0; i < 4; i++) {
+    const yy = Math.max(ya, yb) + 110 + i * 34;
+    const lx = face(a, yy - ya, 1, seedA);
+    const rx = face(b, yy - yb, -1, seedB);
+    if (rx - lx < 20) continue;
     ctx.beginPath();
-    ctx.moveTo(x, y0 - 2);
-    for (const [px, py] of pts) ctx.lineTo(px, py);
-    ctx.lineTo(x, bottom + 40);
+    ctx.ellipse((lx + rx) / 2 + Math.sin(s.time * 0.7 + i * 1.9) * (rx - lx) * 0.15, yy, (rx - lx) * 0.42, 9 + i * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // земляные стенки: полоса земли вдоль обрыва, дальше вглубь — обычный склон
+  const wall = (pts: [number, number][], dir: number, sd: number) => {
+    const back = (d: number) => 26 + 10 * Math.sin(d / 53 + sd * 5);
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y - 2)));
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const [x, y] = pts[i];
+      const d = y - pts[0][1];
+      ctx.lineTo(x - dir * back(d) * Math.min(1, d / 14), y);
+    }
     ctx.closePath();
-    const wg = ctx.createLinearGradient(0, y0, 0, y0 + 300);
-    wg.addColorStop(0, "#8a6a4a");
+    const wg = ctx.createLinearGradient(0, pts[0][1], 0, pts[0][1] + 320);
+    wg.addColorStop(0, "#9a7552");
     wg.addColorStop(1, "#4a3828");
     ctx.fillStyle = wg;
     ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(x, y0 - 2);
-    for (const [px, py] of pts) ctx.lineTo(px, py);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    // слои земли
+    // слои земли и камешки в стенке
     ctx.lineWidth = 2;
-    ctx.strokeStyle = "rgba(40, 28, 18, .45)";
-    for (let i = 1; i < 6; i++) {
-      const yy = y0 + i * 34;
-      const p = pts.find(([, py]) => py >= yy) ?? pts[pts.length - 1];
+    ctx.strokeStyle = "rgba(48, 32, 20, .4)";
+    for (let i = 3; i < pts.length - 3; i += 5) {
+      const [x, y] = pts[i];
+      const d = y - pts[0][1];
       ctx.beginPath();
-      ctx.moveTo(x, yy);
-      ctx.lineTo(x + (p[0] - x) * 0.7, yy + 3);
+      ctx.moveTo(x - dir * 4, y);
+      ctx.quadraticCurveTo(x - dir * back(d) * 0.5, y + 4, x - dir * back(d) * 0.9, y + 1);
       ctx.stroke();
     }
-  };
-  wall(a, ya, left);
-  wall(b, yb, right);
-  // травяная кромка, нависающая над краем, и свисающие корешки
-  ctx.lineCap = "round";
-  for (const [x, y0, dir] of [
-    [a, ya, 1],
-    [b, yb, -1],
-  ] as const) {
+    ctx.fillStyle = "#b3a596";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    for (let i = 6; i < pts.length - 2; i += 11) {
+      const [x, y] = pts[i];
+      const r = 4 + ((i * 7 + Math.round(sd * 10)) % 4);
+      ctx.beginPath();
+      ctx.ellipse(x - dir * 12, y + 3, r * 1.3, r, 0.3 * dir, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // уступ, торчащий из стенки
+    const li = Math.min(pts.length - 2, 14 + (Math.round(sd * 100) % 8));
+    const [lx, ly] = pts[li];
     ctx.beginPath();
-    ctx.moveTo(x - dir * 16, y0);
-    ctx.quadraticCurveTo(x + dir * 4, y0 - 2, x + dir * 9, y0 + 7);
-    ctx.lineWidth = 6;
+    ctx.moveTo(lx - dir * 4, ly - 6);
+    ctx.quadraticCurveTo(lx + dir * 16, ly - 9, lx + dir * 22, ly - 2);
+    ctx.quadraticCurveTo(lx + dir * 10, ly + 8, lx - dir * 4, ly + 6);
+    ctx.closePath();
+    ctx.fillStyle = "#8a6a4a";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    // контур обрыва
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineWidth = 3;
     ctx.strokeStyle = INK;
     ctx.stroke();
-    ctx.lineWidth = 3;
+  };
+  wall(L, 1, seedA);
+  wall(R, -1, seedB);
+
+  // травяная кромка, нависающая над краем, и свисающие корни
+  for (const [x, y0, dir, sd] of [
+    [a, ya, 1, seedA],
+    [b, yb, -1, seedB],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x - dir * 22, y0 - 1);
+    ctx.quadraticCurveTo(x + dir * 6, y0 - 4, x + dir * 10, y0 + 9);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.lineWidth = 4;
     ctx.strokeStyle = "#8fc46e";
     ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x + dir * 6, y0 + 4);
-    ctx.quadraticCurveTo(x + dir * 12, y0 + 22, x + dir * 8, y0 + 34 + Math.sin(s.time * 1.5 + x) * 2);
+    // травинки свешиваются
     ctx.lineWidth = 2;
+    ctx.strokeStyle = "#4f7f3c";
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      ctx.moveTo(x + dir * (2 + k * 4), y0 + 2 + k * 2);
+      ctx.lineTo(x + dir * (6 + k * 5), y0 + 12 + k * 3);
+      ctx.stroke();
+    }
+    // корни качаются
     ctx.strokeStyle = "#3b2a1c";
-    ctx.stroke();
+    for (let k = 0; k < 2; k++) {
+      const sway = Math.sin(s.time * 1.3 + sd * 9 + k) * 3;
+      const len = 26 + k * 18 + (Math.round(sd * 50) % 10);
+      ctx.beginPath();
+      ctx.moveTo(x + dir * (k * 6 - 4), y0 + 8 + k * 6);
+      ctx.bezierCurveTo(x + dir * (k * 6 + 6), y0 + 8 + len * 0.4, x + dir * (k * 6 + sway + 2), y0 + 8 + len * 0.7, x + dir * (k * 6 + 2) + sway, y0 + 8 + len);
+      ctx.stroke();
+    }
   }
-  // в глубине клубится туман
-  ctx.globalAlpha = 0.35;
-  ctx.fillStyle = "#b9a7d6";
-  for (let i = 0; i < 3; i++) {
-    const mx = a + w * (0.2 + 0.3 * i) + Math.sin(s.time * 0.8 + i * 2) * 10;
-    const my = Math.max(ya, yb) + 150 + i * 18;
+
+  // изредка с края осыпаются камешки
+  ctx.fillStyle = "#6e5a48";
+  for (let k = 0; k < 2; k++) {
+    const per = 2.6 + k * 1.1;
+    const t = (s.time + seedA * 3 + k) % per;
+    if (t > 1.2) continue;
+    const x0 = (k ? b : a) + (k ? -10 : 10);
+    const y0 = (k ? yb : ya) + 10;
+    ctx.globalAlpha = 1 - t / 1.2;
     ctx.beginPath();
-    ctx.ellipse(mx, my, w * 0.3, 10, 0, 0, Math.PI * 2);
+    ctx.arc(x0 + (k ? -1 : 1) * t * 12, y0 + 0.5 * 900 * t * t, 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
