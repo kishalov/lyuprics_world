@@ -1,0 +1,95 @@
+/* Семик и живой сад: кнопки, вкладки и карточки — общие с «Охотой» (game.css), здесь только своё */
+
+.semik-heart { width: 20px; height: 20px; flex: none; }
+.semik-heart path { fill: #e8707c; stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
+
+/* ---------- выбор сада ---------- */
+.semik-main { display: flex; align-items: center; gap: 18px; min-height: 132px; margin-bottom: 22px; padding: 14px 24px 14px 14px; border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); }
+.semik-hero { flex: none; height: 132px; margin: -26px 0 -4px; }
+.semik-main-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 16px; line-height: 1.4; }
+.semik-main-text b { font-family: var(--hand); font-weight: 400; font-size: 30px; line-height: 1.05; }
+.semik-go { font-size: 24px; padding: 9px 26px 11px; }
+.semik-biomes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 18px; }
+.semik-biomes > li { display: flex; flex-direction: column; overflow: hidden; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; box-shadow: 0 5px 0 var(--ink); }
+.semik-pic { display: flex; align-items: flex-end; justify-content: center; height: 112px; padding: 0 6px 2px; overflow: hidden; border-bottom: var(--line) solid var(--ink); }
+.semik-pic canvas { margin: 0 -8px; flex: none; }
+.semik-biome-text { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px 18px; flex: 1; }
+.semik-biome-text > b { font-family: var(--hand); font-weight: 400; font-size: 25px; line-height: 1.1; }
+.semik-biome-text p { flex: 1; margin: 0 0 10px; font-size: 14.5px; line-height: 1.45; color: var(--ink2); }
+.semik-levels { display: flex; gap: 10px; }
+.semik-levels button { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 58px; height: 58px; padding: 0; cursor: pointer; font-family: var(--hand); font-size: 22px; line-height: 1;
+  color: var(--ink); background: var(--card); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
+.semik-levels button small { font-family: var(--body); font-size: 11px; font-weight: 700; }
+.semik-levels button.part { background: #fdf3c8; }
+.semik-levels button.done { background: #bfe08e; }
+.semik-levels button:hover:not(:disabled) { background: var(--accent2); }
+.semik-levels button:active:not(:disabled) { transform: translateY(3px); box-shadow: none; }
+.semik-levels button:disabled { cursor: default; color: #a39b8f; border-color: #c9c0b2; background: #f6f2ea; box-shadow: none; }
+.semik-biomes > .locked { background: #f6f2ea; }
+.locked .semik-pic { background: #ece5d8; }
+.semik-replay { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.semik-replay .game-btn { font-size: 16px; padding: 6px 13px 7px; }
+
+/* ---------- сад ---------- */
+.semik-stage { scroll-margin-top: 70px; display: flex; flex-direction: column; overflow: hidden; background: var(--card); border: var(--line) solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); }
+.semik-hud { display: flex; align-items: center; gap: 14px; padding: 8px 12px 8px 18px; border-bottom: var(--line) solid var(--ink); }
+.semik-place { font-family: var(--hand); font-size: 21px; line-height: 1.1; white-space: nowrap; }
+.semik-place i { font-style: normal; }
+.semik-bar { position: relative; flex: 1; min-width: 70px; height: 24px; overflow: hidden; background: #f1ebdc; border: 2px solid var(--ink); border-radius: 999px; }
+.semik-bar > i { position: absolute; inset: 0 auto 0 0; background: #9bcf72; transition: width .7s cubic-bezier(.3, .8, .3, 1); }
+.semik-bar > em { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--ink); opacity: .55; }
+.semik-bar > b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.semik-friends { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
+.semik-ico { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; cursor: pointer; color: var(--ink); background: var(--card); border: var(--line) solid var(--ink); border-radius: 50%; }
+.semik-ico.wide { width: auto; padding: 0 16px 2px; border-radius: 999px; font-family: var(--hand); font-size: 17px; }
+.semik-ico:hover { background: var(--accent2); }
+.semik-ico svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.semik-field { position: relative; width: 100%; aspect-ratio: 16 / 10.4; max-height: calc(100dvh - 156px); min-height: 340px; }
+.semik-field canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.semik-stick { position: absolute; width: 104px; height: 104px; margin: -52px 0 0 -52px; display: grid; place-items: center; pointer-events: none; border: var(--line) solid rgba(28, 25, 23, .55); border-radius: 50%; background: rgba(255, 253, 248, .35); }
+.semik-stick i { width: 46px; height: 46px; border: var(--line) solid var(--ink); border-radius: 50%; background: var(--accent2); }
+.semik-toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: min(400px, calc(100% - 24px)); margin: 0; padding: 8px 18px 9px; pointer-events: none; text-align: center; text-wrap: balance;
+  font-size: 15px; font-weight: 600; line-height: 1.35; background: rgba(255, 253, 248, .95); border: 2px solid var(--ink); border-radius: 18px; animation: semikIn .3s ease-out; }
+@keyframes semikIn { from { opacity: 0; translate: 0 -8px; } }
+
+.semik-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; overflow: auto; background: rgba(28, 25, 23, .3); }
+.semik-card { display: flex; flex-direction: column; align-items: center; gap: 16px; width: min(400px, 100%); padding: 20px 22px 24px; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; box-shadow: 0 6px 0 var(--ink); }
+.semik-card h2 { margin: 0; font-family: var(--hand); font-weight: 400; font-size: 34px; line-height: 1; }
+.semik-card .primary { font-size: 23px; padding: 9px 28px 11px; }
+.semik-volume, .semik-control { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; font-size: 15px; }
+.semik-volume input { flex: 1; max-width: 210px; accent-color: var(--accent); }
+.semik-control .game-tabs { box-shadow: none; border-width: 2px; }
+.semik-control .game-tabs button { font-size: 15px; padding: 5px 11px 6px; }
+.semik-sure { background: #f6c3b8; }
+.semik-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+.semik-win { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); padding: 14px 24px 20px;
+  background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; box-shadow: 0 6px 0 var(--ink); animation: semikIn .4s ease-out; }
+.semik-win > b { font-family: var(--hand); font-weight: 400; font-size: 32px; line-height: 1; }
+.semik-new { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; font-size: 15px; font-weight: 700; }
+.semik-times { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 800; }
+.semik-times .semik-heart { width: 17px; height: 17px; }
+@media (hover: none) { .semik-help { display: none; } }
+
+@media (max-width: 760px), (max-height: 520px) {
+  /* сад во весь экран */
+  html.semik-open, html.semik-open body { overflow: hidden; overscroll-behavior: none; }
+  .semik-stage { position: fixed; inset: 0; z-index: 60; border: 0; border-radius: 0; box-shadow: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .semik-field { flex: 1; aspect-ratio: auto; max-height: none; min-height: 0; }
+  .semik-hud { gap: 9px; padding: 6px 8px 6px 12px; }
+  .semik-place { font-size: 16px; white-space: normal; max-width: 86px; }
+  .semik-friends { font-size: 14px; }
+  .semik-friends .semik-heart { width: 17px; height: 17px; }
+  .semik-win { bottom: 28px; }
+}
+@media (max-width: 560px) {
+  .semik-main { flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px 18px 10px; }
+  .semik-hero { height: 104px; margin: -14px 0 0; }
+  .semik-hero canvas { width: 104px !important; height: 104px !important; }
+  .semik-main-text b { font-size: 24px; }
+  .semik-main-text { font-size: 14.5px; }
+  .semik-go { flex: 1; justify-content: center; }
+  .semik-card { padding: 16px 16px 20px; }
+  .semik-control { flex-direction: column; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .semik-toast, .semik-win { animation: none; } .semik-bar > i { transition: none; } }
