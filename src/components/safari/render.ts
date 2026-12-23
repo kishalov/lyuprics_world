@@ -5,7 +5,7 @@
    Когда появятся рисунки, меняются только функции этого файла.
    ===================================================================== */
 
-import { groundY, type RunState } from "@/safari/engine";
+import { groundY, honeyAt, type RunState } from "@/safari/engine";
 import { rng } from "@/safari/terrain";
 
 /** логический размер экрана: всё рисуется в этих единицах, потом масштабируется под canvas */
@@ -47,6 +47,8 @@ export interface Look {
   /** осколки разбитых камней */
   debris: { x: number; y: number; vx: number; vy: number; r: number; spin: number; t: number }[];
   ridges: Ridge[];
+  /** подсказку про мёд уже показали в этом забеге */
+  honeyHinted?: boolean;
 }
 
 interface Ridge {
@@ -254,6 +256,44 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
     ctx.stroke();
   }
 
+  // медовые лужи: тонкий янтарный слой по склону, с бликом и каплями
+  for (const h of s.honey) {
+    const end = h.x + h.len;
+    if (end < x0 - 20 || h.x > x1 + 20) continue;
+    const thick = (x: number) => {
+      const t = (x - h.x) / h.len;
+      return 9 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))) ** 0.6 + 2;
+    };
+    ctx.beginPath();
+    ctx.moveTo(h.x - 6, s.terrain.y(h.x - 6) + 2);
+    for (let x = h.x; x <= end; x += 6) ctx.lineTo(x, s.terrain.y(x) - thick(x));
+    ctx.lineTo(end + 6, s.terrain.y(end + 6) + 2);
+    for (let x = end; x >= h.x; x -= 12) ctx.lineTo(x, s.terrain.y(x) + 3);
+    ctx.closePath();
+    const hg = ctx.createLinearGradient(0, s.terrain.y(h.x) - 12, 0, s.terrain.y(h.x) + 4);
+    hg.addColorStop(0, "#ffd66b");
+    hg.addColorStop(1, "#e69a1c");
+    ctx.fillStyle = hg;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    // блик
+    ctx.beginPath();
+    for (let x = h.x + h.len * 0.2; x <= h.x + h.len * 0.55; x += 6) ctx[x === h.x + h.len * 0.2 ? "moveTo" : "lineTo"](x, s.terrain.y(x) - thick(x) + 3);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(255, 255, 255, .75)";
+    ctx.stroke();
+    // капли по краю
+    ctx.fillStyle = "#f2b33d";
+    for (const k of [0.15, 0.48, 0.8]) {
+      const dx = h.x + h.len * k;
+      ctx.beginPath();
+      ctx.ellipse(dx, s.terrain.y(dx) + 5 + Math.sin(s.time * 2 + k * 9) * 1.5, 3, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // монетки (сплющиваются — будто крутятся)
   const spinK = Math.abs(Math.sin(s.time * 4));
   for (const c of s.coins) {
@@ -270,7 +310,8 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   // травинки и пыльца из-под доски
   if (p.grounded && s.rider.speed > 0 && Math.random() < 0.7)
     look.dust.push({ x: p.x - 10, y: p.y - 2, vx: -40 - Math.random() * 60, vy: -40 - Math.random() * 60, t: 0 });
-  ctx.fillStyle = "#d9efb8";
+  // на мёде из-под доски летят медовые капли
+  ctx.fillStyle = honeyAt(s, p.x) && p.grounded ? "#f2b33d" : "#d9efb8";
   for (const d of look.dust) {
     d.t += dt;
     d.x += d.vx * dt;
