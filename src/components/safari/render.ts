@@ -747,8 +747,9 @@ const HERO_ART: Record<string, Partial<Record<HeroAnim, { n: number; fps: number
     ride: { n: 4, fps: 8, feet: 257 },
     jump: { n: 4, fps: 8, feet: 236 },
     spin: { n: 4, fps: 10, feet: 234 },
-    // лёжа «подошвы» — это низ тела: им герой ложится на землю
-    fall: { n: 4, fps: 6, feet: 282 },
+    // лёжа «подошвы» — линия, по которой тело ложится на землю: чуть выше низа (285), чтобы тело
+    // немного уходило в траву и на выпуклом склоне не было щели
+    fall: { n: 4, fps: 6, feet: 267 },
   },
 };
 const heroImgs: Record<string, HTMLImageElement[]> = {};
