@@ -28,8 +28,17 @@ export interface Steep {
   depth: number;
 }
 
+/** Впадина: чаша между холмами, которую заполняет мёд */
+export interface Basin {
+  start: number;
+  len: number;
+  depth: number;
+}
+
 export interface Terrain {
   seed: number;
+  /** впадина, если x попадает в неё (с запасом margin по краям) */
+  basinAt: (x: number, margin?: number) => Basin | null;
   /** крутой спуск в точке x, если он там есть */
   steepAt: (x: number) => Steep | null;
   /** высота земли (y) в точке x */
@@ -54,6 +63,17 @@ export const STEEP = {
   /** насколько круче обычного склона в самом крутом месте (уклон, dy/dx) */
   slopeMin: 0.55,
   slopeMax: 0.8,
+};
+
+/** настройки впадин под медовые озёра */
+export const BASIN = {
+  /** участок, на котором может быть одна впадина, px (≈ 120 м) */
+  cell: 2900,
+  chance: 0.6,
+  lenMin: 800,
+  lenMax: 1300,
+  depthMin: 170,
+  depthMax: 250,
 };
 
 export function makeTerrain(seed: number): Terrain {
@@ -104,12 +124,48 @@ export function makeTerrain(seed: number): Terrain {
     return st && x >= st.start && x <= st.start + st.len ? st : null;
   };
 
+  /* ---- впадины ----
+     Чаша глубиной depth: земля плавно проседает и так же плавно возвращается (sin²),
+     поэтому за дном склон поднимается и получается яма, которую можно залить мёдом.
+     Впадин нет на крутых спусках и в первые ~80 м. */
+  const basins: (Basin | null)[] = [];
+  const basinOf = (i: number): Basin | null => {
+    while (basins.length <= i) {
+      const j = basins.length;
+      const h = rng((seed ^ 0x5e3a9b1f) + j * 104729);
+      let b: Basin | null = null;
+      if (j >= 1 && h() < BASIN.chance) {
+        const len = BASIN.lenMin + h() * (BASIN.lenMax - BASIN.lenMin);
+        const start = j * BASIN.cell + 300 + h() * (BASIN.cell - len - 600);
+        const depth = BASIN.depthMin + h() * (BASIN.depthMax - BASIN.depthMin);
+        if (start > 1900 && !steepAt(start - 200) && !steepAt(start + len / 2) && !steepAt(start + len + 200)) b = { start, len, depth };
+      }
+      basins.push(b);
+    }
+    return basins[i];
+  };
+  const basinAt = (x: number, margin = 0) => {
+    const i = Math.max(0, Math.floor(x / BASIN.cell));
+    for (const k of [i - 1, i, i + 1]) {
+      if (k < 0) continue;
+      const b = basinOf(k);
+      if (b && x >= b.start - margin && x <= b.start + b.len + margin) return b;
+    }
+    return null;
+  };
+  const basinY = (x: number) => {
+    const b = basinAt(x);
+    if (!b) return 0;
+    const t = Math.sin(((x - b.start) / b.len) * Math.PI);
+    return b.depth * t * t;
+  };
+
   const y = (x: number) => {
-    let h = x * DOWN + steepY(x);
+    let h = x * DOWN + steepY(x) + basinY(x);
     const k = mod(x) * ramp(x);
     for (const w of waves) h += Math.sin((x / w.len) * 6.283 + w.phase) * w.amp * k;
     return h;
   };
   const slope = (x: number) => (y(x + 1) - y(x - 1)) / 2;
-  return { seed, y, slope, steepAt };
+  return { seed, y, slope, steepAt, basinAt };
 }

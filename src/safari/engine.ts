@@ -43,9 +43,11 @@ export const PHYS = {
   perfectBoost: 40,
   /** мёд: как сильно тормозит на ходу (доля скорости в секунду) и до какой скорости может замедлить, px/с;
       отскок, если упасть сверху, px/с вверх */
-  honeyDrag: 1.5,
-  honeyMinSpeed: 140,
+  honeyDrag: 0.9,
+  honeyMinSpeed: 170,
   honeyBounce: 900,
+  /** после отскока от мёда — не медленнее этого по горизонтали, px/с (иначе прыгаешь на месте) */
+  honeyBounceVx: 380,
   /** трамплин: дополнительный толчок вверх на краю, px/с */
   rampBoost: 240,
   /** отскок от камня сверху: вертикальная скорость вверх, px/с, и прибавка к скорости */
@@ -130,10 +132,12 @@ export interface Ramp {
   h: number;
 }
 
-/** Медовая лужа на склоне: по ней едешь медленно, а если упасть на неё сверху — подбрасывает высоко */
+/** Медовое озеро: мёд заполняет впадину между холмами ровной гладью на высоте level.
+    По нему едешь медленно, а если упасть на него сверху — подбрасывает высоко */
 export interface Honey {
   x: number;
   len: number;
+  level: number;
 }
 
 export interface RunStats {
@@ -251,7 +255,26 @@ function generate(s: RunState, until: number) {
   const { terrain: T, rand: r } = s;
   while (s.genX < until) {
     const x = s.genX;
+    // впадина впереди: заливаем мёдом, и больше ничего в ней не ставим
+    let basin = null;
+    for (let k = 0; k <= 9 && !basin; k++) basin = T.basinAt(x + k * 200, 250);
+    if (basin && basin.start - 250 - x < 700) {
+      const pool = findPool(T, basin.start - 250, basin.start + basin.len, r);
+      if (pool && !s.honey.some((h) => h.x === pool.x)) {
+        s.honey.push(pool);
+        // высоко над озером — монетки: достать можно, только отскочив от мёда
+        if (!s.zen)
+          for (let i = 0; i < 6; i++) {
+            const cx = pool.x + pool.len * 0.5 - 60 + i * 45;
+            s.coins.push({ x: cx, y: pool.level - 260 - Math.sin((i / 5) * Math.PI) * 50, taken: false });
+          }
+      }
+      s.genX = basin.start + basin.len + 300 + r() * 300;
+      continue;
+    }
     const roll = r();
+    // ничего не ставим так, чтобы следующий шаг перескочил впадину
+    const cap = basin ? basin.start - 250 : Infinity;
     if (x > 1500 && roll < 0.14) {
       // трамплин, за ним — дуга монеток по пути полёта
       const len = 150 + r() * 70;
@@ -265,16 +288,6 @@ function generate(s: RunState, until: number) {
           s.coins.push({ x: cx, y: T.y(cx) - lift, taken: false });
         }
       s.genX += len + 800 + r() * 500;
-    } else if (x > 1500 && roll < 0.24) {
-      // медовая лужа, высоко над ней — монетки: достать можно, только отскочив от мёда
-      const len = 160 + r() * 120;
-      s.honey.push({ x, len });
-      if (!s.zen)
-        for (let i = 0; i < 6; i++) {
-          const cx = x + len * 0.5 + 60 + i * 45;
-          s.coins.push({ x: cx, y: T.y(cx) - 230 - Math.sin((i / 5) * Math.PI) * 50, taken: false });
-        }
-      s.genX += len + 500 + r() * 500;
     } else if (x > 1500 && roll < 0.53) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
       const h = 16 + r() * 10;
@@ -295,7 +308,41 @@ function generate(s: RunState, until: number) {
       }
       s.genX += n * 34 + 250 + r() * 400;
     } else s.genX += 300 + r() * 400;
+    if (s.genX > cap) s.genX = cap;
   }
+}
+
+/** ищет впадину между холмами впереди и заполняет её мёдом */
+function findPool(T: Terrain, from: number, to: number, r: () => number): Honey | null {
+  const STEP = 4;
+  for (let xb = from + 150; xb < to; xb += 8) {
+    const yb = T.y(xb);
+    // дно впадины — самая низкая точка (наибольший y)
+    if (!(yb >= T.y(xb - 8) && yb >= T.y(xb + 8))) continue;
+    if (T.steepAt(xb)) continue;
+    // до каких высот поднимаются стенки слева и справа
+    let a = xb;
+    while (a - STEP > from && a > xb - 1200 && T.y(a - STEP) <= T.y(a)) a -= STEP;
+    let b = xb;
+    while (b < xb + 1200 && T.y(b + STEP) <= T.y(b)) b += STEP;
+    const maxDepth = yb - Math.max(T.y(a), T.y(b));
+    const depth = Math.min(80 + r() * 60, maxDepth * 0.85);
+    if (depth < 40) {
+      xb = b;
+      continue;
+    }
+    const level = yb - depth;
+    let xl = xb;
+    while (T.y(xl) > level) xl -= 2;
+    let xr = xb;
+    while (T.y(xr) > level) xr += 2;
+    if (xl < from || T.steepAt(xl) || T.steepAt(xr)) {
+      xb = b;
+      continue;
+    }
+    return { x: xl, len: xr - xl, level };
+  }
+  return null;
 }
 
 /* ---------- земля с учётом трамплинов ---------- */
@@ -314,6 +361,8 @@ export const honeyAt = (s: RunState, x: number) => {
 export function groundY(s: RunState, x: number) {
   const r = rampAt(s, x);
   const base = s.terrain.y(x);
+  const h = honeyAt(s, x);
+  if (h && h.level < base) return h.level;
   if (!r) return base;
   const t = (x - r.x) / r.len;
   return base - r.h * t * t;
@@ -321,6 +370,8 @@ export function groundY(s: RunState, x: number) {
 
 /** наклон поверхности (dy/dx) */
 export function groundSlope(s: RunState, x: number) {
+  const h = honeyAt(s, x);
+  if (h && h.level < s.terrain.y(x)) return 0;
   const r = rampAt(s, x);
   const base = s.terrain.slope(x);
   if (!r) return base;
@@ -616,6 +667,7 @@ function honeyBounce(s: RunState, gy: number) {
   if (!s.zen) s.stats.score += points;
   p.y = gy - 1;
   p.vy = -PHYS.honeyBounce;
+  p.vx = Math.max(p.vx, PHYS.honeyBounceVx);
   p.rot = 0;
   p.airTime = 0;
   s.events.push({ t: "honey", points, combo: s.combo, flips });
