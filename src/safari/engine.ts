@@ -157,7 +157,8 @@ export interface Syrup {
 }
 
 /** Бонус, висящий над склоном: подобрал — действует некоторое время */
-export type PickupKind = "magnet" | "feather";
+/** магнитик, пёрышко и тотем возврата (спасает от одного падения в пропасть) */
+export type PickupKind = "magnet" | "feather" | "totem";
 export interface Pickup {
   x: number;
   y: number;
@@ -175,6 +176,8 @@ export const PICKUP = {
   featherTime: 9,
   featherGravity: 0.5,
   featherJump: 1.2,
+  /** доля бонусов-тотемов (после первых ~100 м) */
+  totemChance: 0.2,
   /** радиус подбора, px */
   reach: 40,
 };
@@ -235,6 +238,7 @@ export type SafariEvent =
   | { t: "sticky" }
   | { t: "syrup" }
   | { t: "pickup"; kind: PickupKind }
+  | { t: "totem" }
   | { t: "honey"; points: number; combo: number; flips: number }
   | { t: "steep" }
   | { t: "land"; flips: number; perfect: boolean; points: number; combo: number }
@@ -278,6 +282,8 @@ export interface RunState {
   /** сколько секунд ещё действуют магнит и пёрышко */
   magnet: number;
   feather: number;
+  /** тотем возврата при себе: следующее падение в пропасть вернёт на тот край */
+  totem: boolean;
   /** начало сиропа, на который уже въехали */
   syrupSeen: number;
   /** сколько ещё секунд держится разгон после сиропа */
@@ -337,6 +343,7 @@ export function newRun(opts: { seed?: number; charId: string; board?: string; ze
     falling: null,
     magnet: 0,
     feather: 0,
+    totem: false,
     syrupSeen: -1,
     boost: 0,
     honeySeen: -1,
@@ -453,7 +460,9 @@ function generate(s: RunState, until: number) {
       s.genX += len + 500 + r() * 500;
     } else if (x > 1500 && roll < 0.265) {
       // бонус висит невысоко над склоном: подбирается на ходу или в прыжке
-      const kind: PickupKind = s.zen || r() < 0.5 ? "feather" : "magnet";
+      // тотем — только там, где уже бывают пропасти, и не в дзене (там и так не упасть)
+      const k = r();
+      const kind: PickupKind = s.zen ? "feather" : x > 2400 && k < PICKUP.totemChance ? "totem" : k < 0.5 + PICKUP.totemChance / 2 ? "feather" : "magnet";
       s.pickups.push({ x, y: T.y(x) - 42, kind, taken: false });
       s.genX += 500 + r() * 400;
     } else if (x > 1500 && roll < 0.6) {
@@ -823,7 +832,8 @@ export function step(s: RunState, input: Input) {
     if (b.taken || Math.hypot(p.x - b.x, cy - b.y) > PICKUP.reach) continue;
     b.taken = true;
     if (b.kind === "magnet") s.magnet = PICKUP.magnetTime;
-    else s.feather = PICKUP.featherTime;
+    else if (b.kind === "feather") s.feather = PICKUP.featherTime;
+    else s.totem = true;
     s.stats.pickups++;
     s.events.push({ t: "pickup", kind: b.kind });
   }
@@ -1003,16 +1013,22 @@ function land(s: RunState, gy: number, tolerance: number) {
 /** упал в пропасть: в дзене и с Термоском — оказываешься на том краю, иначе конец забега */
 function fellIn(s: RunState, c: Chasm) {
   const p = s.rider;
-  const saved = s.zen || s.buffs.shield;
+  const saved = s.zen || s.totem || s.buffs.shield;
   if (!saved) {
     s.over = true;
     s.end = "chasm";
     s.events.push({ t: "chasm", saved: false });
     return;
   }
+  // спасает сначала тотем возврата (он только для пропастей), и лишь если его нет — Термосок
   if (!s.zen) {
-    s.buffs.shield = false;
-    s.events.push({ t: "shield" });
+    if (s.totem) {
+      s.totem = false;
+      s.events.push({ t: "totem" });
+    } else {
+      s.buffs.shield = false;
+      s.events.push({ t: "shield" });
+    }
   }
   p.x = c.x + c.w + 30;
   p.y = groundY(s, p.x);
