@@ -49,6 +49,8 @@ export interface Look {
   /** шлейф доски: нарисованные частички из-под хвоста */
   trail: TrailBit[];
   trailT: number;
+  /** радужная струя: где был хвост доски последние доли секунды */
+  ribbon: { x: number; y: number; t: number }[];
   debris: { x: number; y: number; vx: number; vy: number; r: number; spin: number; t: number }[];
   ridges: Ridge[];
   /** подсказку про мёд уже показали в этом забеге */
@@ -98,6 +100,7 @@ export function newLook(seed: number): Look {
     dust: [],
     trail: [],
     trailT: 0,
+    ribbon: [],
     debris: [],
     ripples: [],
     drops: [],
@@ -631,6 +634,7 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     ctx.restore();
   }
   drawTrail(ctx, s, look, dt);
+  drawRibbon(ctx, s, look, 1, false);
   drawRider(ctx, s, springLift(look, s));
   ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
@@ -1273,12 +1277,14 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
    Анимированная доска: boards/<id>-1..N.png (frames: N, fps), кадры идут туда-обратно (1-2-3-4-3-2…),
    чтобы последний кадр не перескакивал на первый; loop: true — подряд по кругу (1-2-3-4-1…). */
 /** glow — доска светится: в темноте она источник света (свечение вокруг, сама и её осколки не темнеют) */
-const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number; loop?: boolean; glow?: [number, number, number][] }> = {
+const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number; loop?: boolean; glow?: [number, number, number][]; selfGlow?: number }> = {
   // sink — на сколько px мира доска утоплена в траву
   own: { feet: 46, bottom: 70, sink: 5 },
   // кадры уже нарисованы по кругу (4-й ведёт обратно к 1-му) — играем подряд, а не туда-обратно
   mushroom: { feet: 46, bottom: 71, sink: 5, frames: 4, fps: 8, loop: true },
   // цвет свечения по кадрам: от розового к сиреневому
+  // ковёр парит: sink < 0 — над травой
+  carpet: { feet: 42, bottom: 70, sink: -3, frames: 4, fps: 6, selfGlow: 0.12, glow: [[255, 170, 160], [250, 215, 150], [150, 225, 210], [180, 160, 255]] },
   prism: { feet: 44, bottom: 68, sink: 5, frames: 4, fps: 5, glow: [[255, 120, 200], [240, 120, 230], [200, 130, 255], [160, 140, 255]] },
 };
 const boardImgs: Record<string, HTMLImageElement[]> = {};
@@ -1315,6 +1321,81 @@ export function boardArt(b: Board, t = 0) {
 export function boardAnimated(b: Board) {
   return (BOARD_ART[b.id]?.frames ?? 1) > 1;
 }
+/* ---------- радужная струя ----------
+   Вместо частичек из хвоста доски тянется лента из цветных полос по пути, который доска прошла.
+   К концу лента сужается, колышется и тает. lit — второй проход после ночной подкраски: лента светится. */
+const BOARD_RIBBON: Record<string, { colors: [number, number, number][]; band: number; life: number }> = {
+  carpet: {
+    colors: [[236, 140, 132], [240, 178, 138], [238, 214, 140], [178, 226, 140], [132, 216, 206], [134, 172, 236], [172, 136, 236]],
+    band: 2.1,
+    life: 0.75,
+  },
+};
+function drawRibbon(ctx: CanvasRenderingContext2D, s: RunState, look: Look, k: number, lit: boolean) {
+  const cfg = BOARD_RIBBON[s.board];
+  const p = s.rider;
+  if (!lit) {
+    if (cfg && !s.knocked && !s.falling && !s.over) {
+      const b = getBoard(s.board);
+      const art = boardArt(b, s.time);
+      // хвост доски: левый край, по середине высоты картинки
+      const cy = art ? 1 + (art.sink ?? 0) - (art.bottom - 36) / ART_SCALE : -4;
+      const tx = -28;
+      const last = look.ribbon[look.ribbon.length - 1];
+      if (!last || last.t !== s.time)
+        look.ribbon.push({ x: p.x + tx * Math.cos(p.angle) - cy * Math.sin(p.angle), y: p.y + tx * Math.sin(p.angle) + cy * Math.cos(p.angle), t: s.time });
+    }
+    const life = cfg?.life ?? 0.75;
+    while (look.ribbon.length && (s.time - look.ribbon[0].t > life || look.ribbon[0].t > s.time)) look.ribbon.shift();
+  }
+  if (!cfg || look.ribbon.length < 2) return;
+  const pts = look.ribbon;
+  const n = cfg.colors.length;
+  ctx.save();
+  if (lit) {
+    ctx.globalCompositeOperation = "lighter";
+    k *= 0.5;
+  }
+  // точки ленты со смещением по нормали; рисуем кусками по CHUNK сегментов одной прозрачности —
+  // иначе на стыках полупрозрачных отрезков видна «штриховка»
+  const CHUNK = 4;
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+  const norm = pts.map((b, j) => {
+    const a = pts[Math.max(0, j - 1)];
+    const c = pts[Math.min(pts.length - 1, j + 1)];
+    let dx = c.x - a.x;
+    let dy = c.y - a.y;
+    const l = Math.hypot(dx, dy) || 1;
+    dx /= l;
+    dy /= l;
+    const age = s.time - b.t;
+    const u = Math.min(1, age / cfg.life); // 0 — у доски, 1 — кончик
+    return { x: b.x, y: b.y, nx: -dy, ny: dx, u, age, w: 1 - 0.6 * u, wave: Math.sin(s.time * 9 - age * 16) * 2.5 * u };
+  });
+  for (let j0 = 0; j0 < norm.length - 1; j0 += CHUNK) {
+    const j1 = Math.min(norm.length - 1, j0 + CHUNK);
+    const mid = norm[Math.floor((j0 + j1) / 2)];
+    if (lit && mid.age < 0.05) continue; // у самой доски свечение не ложится на героя
+    const alpha = Math.pow(1 - mid.u, 1.3) * k;
+    if (alpha <= 0.01) continue;
+    ctx.lineWidth = cfg.band * mid.w + 0.5;
+    for (let i = 0; i < n; i++) {
+      const [r, g, bl] = cfg.colors[i];
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${bl}, ${alpha})`;
+      ctx.beginPath();
+      for (let j = j0; j <= j1; j++) {
+        const q = norm[j];
+        const o = (i - (n - 1) / 2) * cfg.band * q.w + q.wave;
+        if (j === j0) ctx.moveTo(q.x + q.nx * o, q.y + q.ny * o);
+        else ctx.lineTo(q.x + q.nx * o, q.y + q.ny * o);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /* ---------- шлейфы досок ----------
    boards/trail/<id>-1..N.png 48×48 (×3 → 16 px мира), частичка по центру.
    Частички вылетают из-под хвоста доски, падают, подпрыгивают и катятся по траве, потом тают. */
@@ -2519,7 +2600,7 @@ function drawBoardGlow(ctx: CanvasRenderingContext2D, s: RunState, look: Look, k
   // сама доска «горит» изнутри — но за героем: там, где его кадр перекрывает доску, свечение вырезано
   const lit = glowBoardLayer(s, art);
   if (lit) {
-    ctx.globalAlpha = 0.45 * k;
+    ctx.globalAlpha = (art.selfGlow ?? 0.45) * k;
     const kk = 1 / ART_SCALE;
     ctx.drawImage(lit, -art.img.width * kk * 0.5, 1 + (art.sink ?? 0) - art.bottom * kk, art.img.width * kk, art.img.height * kk);
   }
@@ -2565,6 +2646,7 @@ function drawLitItems(ctx: CanvasRenderingContext2D, s: RunState, look: Look, en
   }
   ctx.restore();
   drawBoardGlow(ctx, s, look, k);
+  drawRibbon(ctx, s, look, k, true);
   // монетки (сплющиваются — будто крутятся)
   const spinK = Math.abs(Math.sin(s.time * 4));
   const coinImg = itemArt("coin");
