@@ -1293,8 +1293,11 @@ export function boardArt(b: Board) {
    boards/trail/<id>-1..N.png 48×48 (×3 → 16 px мира), частичка по центру.
    Частички вылетают из-под хвоста доски, падают, подпрыгивают и катятся по траве, потом тают. */
 interface TrailBit { img: number; x: number; y: number; vx: number; vy: number; k: number; rot: number; spin: number; t: number; life: number }
-const BOARD_TRAIL: Record<string, { count: number; rateGround: number; rateAir: number; life: number; bounce: number }> = {
-  mushroom: { count: 3, rateGround: 9, rateAir: 3, life: 1.5, bounce: 0.45 },
+/** roll — падает, подпрыгивает и катится; flutter — лёгкое, кружится и медленно опускается */
+type TrailStyle = "roll" | "flutter";
+const BOARD_TRAIL: Record<string, { count: number; rateGround: number; rateAir: number; life: number; bounce: number; style: TrailStyle }> = {
+  own: { count: 3, rateGround: 7, rateAir: 4, life: 1.8, bounce: 0, style: "flutter" },
+  mushroom: { count: 3, rateGround: 9, rateAir: 3, life: 1.5, bounce: 0.45, style: "roll" },
 };
 const trailImgs: Record<string, HTMLImageElement[]> = {};
 let trailsLoading = false;
@@ -1331,7 +1334,7 @@ function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
         x: p.x + tx * Math.cos(a) - ty * Math.sin(a),
         y: p.y + tx * Math.sin(a) + ty * Math.cos(a),
         vx: p.vx * (0.2 + Math.random() * 0.25) - 30,
-        vy: -120 - Math.random() * 160,
+        vy: cfg.style === "flutter" ? -60 - Math.random() * 120 : -120 - Math.random() * 160,
         k: 0.7 + Math.random() * 0.5,
         rot: Math.random() * 0.6 - 0.3,
         spin: (Math.random() - 0.5) * 4,
@@ -1343,15 +1346,32 @@ function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   if (!look.trail.length) return;
   const T = s.terrain;
   const bounce = cfg?.bounce ?? 0.45;
+  const flutter = cfg?.style === "flutter";
   for (const b of look.trail) {
     b.t += dt;
-    b.vy += 1000 * dt;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    b.rot += b.spin * dt;
     const r = 8 * b.k; // половина частички в px мира
     const gy = T.y(b.x) - r * 0.8;
-    if (b.y > gy) {
+    if (flutter) {
+      // листик: сопротивление воздуха, плавное покачивание из стороны в сторону
+      b.vy += 300 * dt;
+      b.vy *= 1 - 2.2 * dt;
+      b.vx *= 1 - 1.6 * dt;
+      b.x += (b.vx + Math.sin(b.t * 6 + b.img * 2) * 40) * dt;
+      b.y += b.vy * dt;
+      b.rot = Math.sin(b.t * 5 + b.spin) * 0.9;
+      if (b.y > gy) {
+        // лёг на траву и остался
+        b.y = gy;
+        b.vy = 0;
+        b.vx *= 0.5;
+      }
+    } else {
+      b.vy += 1000 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.rot += b.spin * dt;
+    }
+    if (!flutter && b.y > gy) {
       // подпрыгнул и покатился по траве
       b.y = gy;
       if (b.vy > 0) b.vy = b.vy > 60 ? -b.vy * bounce : 0;
