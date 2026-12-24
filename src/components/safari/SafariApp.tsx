@@ -14,7 +14,7 @@ import { BOARDS, BUFFS, CHARACTERS, getCharacter, type Board, type BuffId, type 
 import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { SafariAudio } from "./audio";
-import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, carryEnv, boardArt, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, carryEnv, boardAnimated, boardArt, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 /** экраны меню: главное (задания и старт) и магазин с тремя вкладками */
 type View = "main" | "shop";
@@ -983,11 +983,11 @@ function BoardPreview({ board, own }: { board: Board; own: string }) {
     cv.height = 56 * dpr;
     const t0 = performance.now();
     let raf = 0;
-    const live = ["rainbow", "gold", "stars", "flame"].includes(board.pattern);
+    const live = ["rainbow", "gold", "stars", "flame"].includes(board.pattern) || boardAnimated(board);
     const paint = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, 180, 56);
-      const art = boardArt(board);
+      const art = boardArt(board, (performance.now() - t0) / 1000);
       if (art) {
         // нарисованная доска — целиком в карточку
         const h = 54;
@@ -995,6 +995,7 @@ function BoardPreview({ board, own }: { board: Board; own: string }) {
         ctx.translate(90, 28);
         ctx.rotate(-0.06);
         ctx.drawImage(art.img, -w / 2, -h / 2, w, h);
+        if (live) raf = requestAnimationFrame(paint);
         return;
       }
       ctx.translate(90, 34);
