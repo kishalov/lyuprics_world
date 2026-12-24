@@ -786,7 +786,7 @@ export default function SafariApp() {
                           <span className="safari-small">В запасе: {n}</span>
                           <div className="safari-row">
                             <button className="safari-btn" disabled={paused || save.coins < b.price} onClick={() => buyBuff(b.id)}>
-                              Купить · <Coin size={15} /> {b.price}
+                              Купить · <Coin size={15} /> {b.price.toLocaleString("ru-RU")}
                             </button>
                             {n > 0 && (
                               <label className="safari-check">
@@ -836,9 +836,12 @@ export default function SafariApp() {
                       const own = save.boards.includes(b.id);
                       const on = save.board === b.id;
                       return (
-                        <li key={b.id} className={on ? "picked" : undefined}>
+                        <li key={b.id} className={[on ? "picked" : "", b.legendary ? "legendary" : ""].join(" ").trim() || undefined}>
                           <BoardPreview board={b} own={char.board} />
-                          <b>{b.name}</b>
+                          <b>
+                            {b.name}
+                            {b.legendary && <em className="safari-legend">легендарная</em>}
+                          </b>
                           <span>{b.about}</span>
                           {own ? (
                             <button className="safari-btn" disabled={on} onClick={() => buyBoard(b)}>
