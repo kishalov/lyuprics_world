@@ -33,7 +33,7 @@ export const getCharacter = (id: string) => CHARACTERS.find((c) => c.id === id) 
    Чистая косметика: на езду не влияют. Покупаются в магазине, надеваются любому герою.
    «Кусок коры» (id own) — бесплатная, нарисованная, одна на всех героев. Как рисуется каждый узор — в render.ts (drawBoard). */
 
-export type BoardPattern = "own" | "plain" | "stripes" | "dots" | "petal" | "leaf" | "flame" | "honey" | "syrup" | "stars" | "rainbow" | "gold" | "mushroom" | "prism";
+export type BoardPattern = "own" | "plain" | "stripes" | "dots" | "petal" | "leaf" | "flame" | "honey" | "syrup" | "stars" | "rainbow" | "gold" | "mushroom" | "prism" | "carpet";
 
 export interface Board {
   id: string;
@@ -62,6 +62,7 @@ export const BOARDS: Board[] = [
   { id: "rainbow", name: "Радуга", about: "Цвета медленно переливаются.", price: 900, pattern: "rainbow", base: "#ffffff", accent: "#ffffff" },
   { id: "gold", name: "Золотая", about: "Для самых богатых искателей. Блестит.", price: 1500, pattern: "gold", base: "#f2c84b", accent: "#fff6c4" },
   { id: "prism", name: "Призма", about: "Живой кристалл: переливается, светится в темноте и рассыпает мерцающие осколки.", price: 3000, pattern: "prism", base: "#e48ad6", accent: "#b9a0ff", legendary: true },
+  { id: "carpet", name: "Радужный ковёр", about: "Летучий ковёр: колышется, светится и тянет за собой радужную струю.", price: 4000, pattern: "carpet", base: "#e8a08a", accent: "#a98cf0", legendary: true },
 ];
 export const getBoard = (id: string) => BOARDS.find((b) => b.id === id) || BOARDS[0];
 
