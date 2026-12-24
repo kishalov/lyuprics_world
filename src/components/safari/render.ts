@@ -1265,7 +1265,7 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
    boards/<id доски>.png 192×72 (×3), нос вправо, середина по x. feet — линия подошв в картинке,
    bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом. */
 const BOARD_ART: Record<string, { feet: number; bottom: number }> = {
-  own: { feet: 22, bottom: 70 },
+  own: { feet: 40, bottom: 70 },
 };
 const boardImgs: Record<string, HTMLImageElement> = {};
 let boardsLoading = false;
