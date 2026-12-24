@@ -205,7 +205,13 @@ export default function SafariApp() {
         const over = ph === "play" && !s.over && !p.grounded && !!c && p.x < c.x + c.w && p.vx > 0 && p.y < s.terrain.y(c.x + c.w) + 30;
         epic = over ? Math.min(1, epic + dt * EPIC_IN) : Math.max(0, epic - dt * EPIC_OUT);
         scale *= 1 - (1 - EPIC_SLOW) * epic;
-        acc += dt * scale;
+        // запас времени не копится больше четверти секунды: иначе после долгой паузы мир «догонял» бы
+        // секунды разом
+        acc = Math.min(acc + dt * scale, 0.25);
+        // забег окончен и стоит экран итогов — время не копим вовсе. Раньше оно копилось всё время,
+        // пока висели итоги, и новый забег сразу «проматывал» эти секунды: лавина накрывала или
+        // герой улетал в пропасть, не успев начать
+        if (ph === "over" && s.over) acc = 0;
         while (acc >= DT) {
           acc -= DT;
           let inp = input.current;
@@ -216,7 +222,6 @@ export default function SafariApp() {
             if (jump) demoJump = 2 + Math.random() * 3;
             inp = { down: false, pressed: jump };
           }
-          if (ph === "over" && s.over) break;
           step(s, inp);
           input.current.pressed = false;
           for (const e of s.events) {
