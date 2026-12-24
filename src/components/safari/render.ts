@@ -272,6 +272,8 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   const x1 = cam.x + VIEW_W / z + 20;
   const bottom = cam.y + VIEW_H / z + 40;
 
+  // стволы леса за склоном: основания прячутся за землёй
+  drawForest(ctx, s, look, bottom, false);
   // низкая трава, задний ряд — за склоном, торчит из-за кромки
   drawTufts(ctx, s, look, x0, x1, false);
   // декор — трава, кусты, цветы — тоже ДО склона: корни уходят под землю
@@ -665,6 +667,8 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   drawRider(ctx, s, springLift(look, s));
   ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
+  // стволы на самом переднем плане: герой проезжает за ними
+  drawForest(ctx, s, look, bottom, true);
 
   ctx.restore();
 }
@@ -2182,6 +2186,135 @@ function drawTufts(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: n
     }
     ctx.restore();
   }
+}
+
+/* ---------- кусочки леса ----------
+   Склон делится на участки по FOREST.zone px; в части участков растёт лес. В лесу два ряда стволов:
+   задний — за склоном (ниже по склону их закрывает земля), с параллаксом < 1 и дымкой — чем дальше,
+   тем светлее; передний — поверх всего, с параллаксом > 1, тёмный и широкий: герой проезжает за ним.
+   Стволы уходят за верх экрана, крон не видно — как в Alto's. Параллакс сделан сдвигом: ствол со скоростью
+   k стоит в мире на X + cam.x·(1 − k), а X = k · место в лесу — так оба ряда видны, пока герой в лесу. */
+const FOREST = {
+  zone: 2800,
+  chance: 0.6,
+  lenMin: 1200,
+  lenMax: 2100,
+  back: { gapMin: 40, gapMax: 115, wMin: 26, wMax: 50, kMin: 0.72, kMax: 0.95 },
+  front: { gapMin: 240, gapMax: 460, wMin: 50, wMax: 84, kMin: 1.35, kMax: 1.6 },
+};
+const BARK_FAR = [168, 150, 160];
+const BARK_NEAR = [104, 78, 60];
+interface Trunk { x: number; k: number; w: number; id: number }
+const forestCache = new Map<string, Trunk[]>();
+/** стволы одного ряда в участке n (или пусто, если там не лес) */
+function forestZone(seed: number, n: number, front: boolean): Trunk[] {
+  const key = `${seed}:${n}:${front ? 1 : 0}`;
+  const got = forestCache.get(key);
+  if (got) return got;
+  const out: Trunk[] = [];
+  const id0 = n * 3.77 + (seed % 991);
+  if (n >= 1 && hash01(id0, 1) < FOREST.chance) {
+    const start = n * FOREST.zone + hash01(id0, 2) * (FOREST.zone - FOREST.lenMax);
+    const len = FOREST.lenMin + hash01(id0, 3) * (FOREST.lenMax - FOREST.lenMin);
+    const c = front ? FOREST.front : FOREST.back;
+    let x = start + hash01(id0, front ? 4 : 5) * c.gapMin;
+    let i = 0;
+    while (x < start + len) {
+      const id = id0 * 13.1 + i * 1.37 + (front ? 70 : 0);
+      const k = c.kMin + hash01(id, 1) * (c.kMax - c.kMin);
+      out.push({ x, k, w: c.wMin + hash01(id, 2) * (c.wMax - c.wMin), id });
+      x += c.gapMin + hash01(id, 3) * (c.gapMax - c.gapMin);
+      i++;
+    }
+    // дальние — первыми, ближние рисуются поверх
+    out.sort((a, b) => a.k - b.k);
+  }
+  if (forestCache.size > 64) forestCache.clear();
+  forestCache.set(key, out);
+  return out;
+}
+
+function drawForest(ctx: CanvasRenderingContext2D, s: RunState, look: Look, bottom: number, front: boolean) {
+  const cam = look.cam;
+  const z = cam.zoom;
+  const seed = s.terrain.seed;
+  const left = cam.x - 120;
+  const right = cam.x + VIEW_W / z + 120;
+  const top = cam.y - 40;
+  // участки, чьи стволы сейчас могут быть на экране (ствол на экране, когда камера рядом с его местом в лесу)
+  const n0 = Math.floor((left - 800) / FOREST.zone);
+  const n1 = Math.floor((right + 800) / FOREST.zone);
+  for (let n = Math.max(1, n0); n <= n1; n++) {
+    for (const tr of forestZone(seed, n, front)) {
+      const wx = tr.x * tr.k + cam.x * (1 - tr.k);
+      if (wx + tr.w < left || wx - tr.w > right) continue;
+      drawTrunk(ctx, tr, wx, top, bottom + 40, front);
+    }
+  }
+}
+
+function drawTrunk(ctx: CanvasRenderingContext2D, tr: Trunk, x: number, top: number, bottom: number, front: boolean) {
+  // дымка: задние стволы тем светлее, чем дальше; передние — тёмные
+  const far = front ? 0 : Math.min(1, (0.92 - tr.k) / 0.2);
+  const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const [r, g, b] = front ? [78, 56, 44] : mix(BARK_NEAR, BARK_FAR, 0.08 + far * 0.55);
+  const w = tr.w;
+  // ствол чуть сужается кверху
+  const half = (y: number) => w / 2 - (bottom - y) * 0.004;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x - half(bottom), bottom);
+  ctx.lineTo(x - half(top), top);
+  ctx.lineTo(x + half(top), top);
+  ctx.lineTo(x + half(bottom), bottom);
+  ctx.closePath();
+  const gr = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+  gr.addColorStop(0, `rgb(${r + 14}, ${g + 12}, ${b + 10})`);
+  gr.addColorStop(0.55, `rgb(${r}, ${g}, ${b})`);
+  gr.addColorStop(1, `rgb(${Math.max(0, r - 16)}, ${Math.max(0, g - 14)}, ${Math.max(0, b - 12)})`);
+  ctx.fillStyle = gr;
+  ctx.fill();
+  ctx.lineWidth = front ? 4 : 3;
+  ctx.strokeStyle = front ? INK : `rgba(67, 31, 24, ${0.75 - far * 0.45})`;
+  ctx.stroke();
+  // кора: короткие вертикальные штрихи
+  ctx.lineWidth = front ? 2.5 : 1.6;
+  ctx.strokeStyle = `rgba(40, 22, 14, ${front ? 0.45 : 0.3 - far * 0.18})`;
+  ctx.lineCap = "round";
+  const step = front ? 46 : 38;
+  const y0 = Math.floor(top / step) * step;
+  for (let y = y0; y < bottom; y += step) {
+    const h = hash01(tr.id + y * 0.013, 7);
+    if (h < 0.35) continue;
+    const bx = x + (hash01(tr.id + y * 0.017, 8) - 0.5) * w * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(bx, y);
+    ctx.lineTo(bx + (h - 0.65) * 3, y + 10 + h * 16);
+    ctx.stroke();
+  }
+  // обломанные сучья — по одному-два на ствол, на разной высоте
+  const fill = ctx.fillStyle;
+  for (let j = 0; j < 2; j++) {
+    const hy = hash01(tr.id, 10 + j);
+    if (hy < 0.3) continue;
+    const by = top + 60 + hy * Math.max(40, (bottom - top) * 0.45);
+    const dir = hash01(tr.id, 12 + j) < 0.5 ? -1 : 1;
+    const L = w * (0.5 + hash01(tr.id, 14 + j) * 0.6);
+    const sx = x + dir * half(by) * 0.9;
+    ctx.beginPath();
+    ctx.moveTo(sx, by);
+    // тупой обломок, а не шип
+    ctx.lineTo(sx + dir * L, by - L * 0.35);
+    ctx.lineTo(sx + dir * L * 1.02, by - L * 0.35 + 7);
+    ctx.lineTo(sx, by + 11);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = front ? 3 : 2.2;
+    ctx.strokeStyle = front ? INK : `rgba(67, 31, 24, ${0.75 - far * 0.45})`;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /* =====================================================================
