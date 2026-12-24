@@ -33,7 +33,7 @@ export const getCharacter = (id: string) => CHARACTERS.find((c) => c.id === id) 
    Чистая косметика: на езду не влияют. Покупаются в магазине, надеваются любому герою.
    «Родная» — бесплатная, цвета выбранного героя. Как рисуется каждый узор — в render.ts (drawBoard). */
 
-export type BoardPattern = "own" | "plain" | "stripes" | "dots" | "petal" | "leaf" | "flame" | "honey" | "syrup" | "stars" | "rainbow" | "gold";
+export type BoardPattern = "own" | "plain" | "stripes" | "dots" | "petal" | "leaf" | "flame" | "honey" | "syrup" | "stars" | "rainbow" | "gold" | "mushroom";
 
 export interface Board {
   id: string;
@@ -55,6 +55,7 @@ export const BOARDS: Board[] = [
   { id: "flame", name: "Огонёк", about: "Красная, с языками пламени.", price: 450, pattern: "flame", base: "#e0504f", accent: "#ffc34d" },
   { id: "honey", name: "Соты", about: "Медовая, в шестиугольниках.", price: 500, pattern: "honey", base: "#f5b73a", accent: "#c98612" },
   { id: "syrup", name: "Сиропная", about: "Облачно-белая, с розовыми подтёками.", price: 500, pattern: "syrup", base: "#fff1f6", accent: "#f27fb2" },
+  { id: "mushroom", name: "Грибной глайдер", about: "Четыре мухомора — и за ними катятся грибочки.", price: 600, pattern: "mushroom", base: "#e0504f", accent: "#ffd6c8" },
   { id: "stars", name: "Звёздная ночь", about: "Тёмно-синяя, звёздочки мерцают.", price: 700, pattern: "stars", base: "#2f3a6b", accent: "#ffe9a0" },
   { id: "rainbow", name: "Радуга", about: "Цвета медленно переливаются.", price: 900, pattern: "rainbow", base: "#ffffff", accent: "#ffffff" },
   { id: "gold", name: "Золотая", about: "Для самых богатых искателей. Блестит.", price: 1500, pattern: "gold", base: "#f2c84b", accent: "#fff6c4" },
