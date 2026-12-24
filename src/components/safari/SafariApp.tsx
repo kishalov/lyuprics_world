@@ -451,6 +451,15 @@ export default function SafariApp() {
     if (c.unlock.level && save.level < c.unlock.level) return "level";
     return "buy";
   };
+  /** сброс прогресса: уровень, задания, монетки, рекорды, герои, бафы и доски — как в первый раз.
+      Звук остаётся как был */
+  const resetProgress = () => {
+    const fresh: SafariSave = { ...structuredClone(EMPTY_SAFARI), sound: save.sound };
+    setSave(fresh);
+    saveRef.current = fresh;
+    setResult(null);
+    demo(fresh.char);
+  };
   const pickChar = (c: Character) => {
     if (phase === "paused") return; // героя меняют только между забегами
     const st = unlockState(c);
@@ -644,6 +653,7 @@ export default function SafariApp() {
                   {!allDone && <p className="safari-small">Все три — +{100 * save.level} монеток и новый уровень.</p>}
                   <BuffLine save={save} />
                   {records}
+                  {!paused && <ResetProgress onReset={resetProgress} />}
                 </>
               )}
             </div>
@@ -782,6 +792,12 @@ export default function SafariApp() {
                       Уровень {result.levelUp}! +{result.reward} монеток
                     </p>
                   )}
+                  {result.levelUp &&
+                    CHARACTERS.filter((c) => c.unlock.level === result.levelUp).map((c) => (
+                      <p key={c.id} className="safari-level">
+                        Новый герой: {c.name}! Выбрать — в магазине, вкладка «Герои»
+                      </p>
+                    ))}
                 </>
               )}
               <button className="safari-go" onClick={start}>
@@ -911,6 +927,36 @@ function SoundIcon({ on }: { on: boolean }) {
         <path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="#1c1917" strokeWidth="1.8" strokeLinecap="round" />
       )}
     </svg>
+  );
+}
+
+/** «Сбросить прогресс» — с подтверждением в два нажатия */
+function ResetProgress({ onReset }: { onReset: () => void }) {
+  const [ask, setAsk] = useState(false);
+  if (!ask)
+    return (
+      <button className="safari-link safari-reset" onClick={() => setAsk(true)}>
+        Сбросить прогресс
+      </button>
+    );
+  return (
+    <div className="safari-reset-ask">
+      <span className="safari-small">Обнулятся уровень, задания, монетки, рекорды, герои, бафы и доски. Точно?</span>
+      <div className="safari-row">
+        <button
+          className="safari-btn safari-danger-btn"
+          onClick={() => {
+            setAsk(false);
+            onReset();
+          }}
+        >
+          Да, сбросить
+        </button>
+        <button className="safari-link" onClick={() => setAsk(false)}>
+          Отмена
+        </button>
+      </div>
+    </div>
   );
 }
 

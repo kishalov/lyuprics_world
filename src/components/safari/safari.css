@@ -188,3 +188,9 @@ html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behav
 /* в паузе: подсказка, почему кнопки неактивны */
 .safari-locked-note { margin: 0 0 4px; text-align: center; color: #b0533f; }
 
+/* сброс прогресса */
+.safari-reset { align-self: flex-start; margin-top: 2px; font-size: 12px; color: var(--ink2); }
+.safari-reset-ask { display: grid; gap: 6px; padding: 8px 10px; border: 2px dashed #d27a6a; border-radius: 12px; }
+.safari-reset-ask .safari-row { gap: 10px; }
+.safari-danger-btn { background: #f3b4a6; }
+@container (max-width: 480px) { .safari-reset { display: none; } }
