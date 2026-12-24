@@ -192,6 +192,13 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   drawWind(ctx, look, env, dt);
   drawRain(ctx, s, look, env, dt);
 
+  // монетки и бонусы светятся — поверх подкраски вечера и ночи
+  ctx.save();
+  ctx.scale(look.cam.zoom, look.cam.zoom);
+  ctx.translate(-look.cam.x, -look.cam.y);
+  drawLitItems(ctx, s, look, env);
+  ctx.restore();
+
   // всплывающие надписи — поверх всего и не темнеют ночью
   ctx.save();
   ctx.scale(look.cam.zoom, look.cam.zoom);
@@ -500,45 +507,7 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     return d.t < 2;
   });
 
-  // монетки (сплющиваются — будто крутятся)
-  const spinK = Math.abs(Math.sin(s.time * 4));
-  const coinImg = itemArt("coin");
-  for (const c of s.coins) {
-    if (c.taken || c.x < x0 || c.x > x1) continue;
-    if (coinImg) {
-      // нарисованная монетка: «крутится» — сжимается по ширине
-      const w = COIN_SIZE * (0.2 + 0.8 * spinK);
-      ctx.drawImage(coinImg, c.x - w / 2, c.y - COIN_SIZE / 2, w, COIN_SIZE);
-      continue;
-    }
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, 3 + 8 * spinK, 11, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#f6d55c";
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-  }
-
-  // бонусы: магнитик и пёрышко покачиваются в мягком свечении
-  for (const b of s.pickups) {
-    if (b.taken || b.x < x0 || b.x > x1) continue;
-    const by = b.y + Math.sin(s.time * 3 + b.x) * 4;
-    const R = 36;
-    const glow = ctx.createRadialGradient(b.x, by, 4, b.x, by, R);
-    glow.addColorStop(0, b.kind === "magnet" ? "rgba(255, 170, 170, .75)" : b.kind === "totem" ? "rgba(255, 214, 140, .85)" : "rgba(200, 225, 255, .8)");
-    glow.addColorStop(1, "rgba(255, 255, 255, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(b.x, by, R, 0, Math.PI * 2);
-    ctx.fill();
-    const rot = Math.sin(s.time * (b.kind === "feather" ? 2 : 2.5) + b.x) * (b.kind === "feather" ? 0.35 : 0.2);
-    const img = itemArt(b.kind);
-    if (img) drawItem(ctx, img, b.x, by, 1, rot);
-    else if (b.kind === "magnet") drawMagnet(ctx, b.x, by, 1, rot);
-    else if (b.kind === "feather") drawFeather(ctx, b.x, by, 1, rot);
-    else drawTotemFallback(ctx, b.x, by, rot);
-  }
+  // монетки и бонусы рисуются позже, поверх подкраски вечера и ночи, — они светятся (drawLitItems)
 
   // травинки и пыльца из-под доски
   if (p.grounded && s.rider.speed > 0 && Math.random() < 0.7)
@@ -2173,3 +2142,74 @@ function drawTotemFallback(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.restore();
 }
 
+/** монетки и бонусы — источники света: рисуются после подкраски вечера и ночи, поэтому всегда яркие,
+    и вокруг каждого — мягкий ореол, который ложится на траву и растения. Днём ореол едва заметен
+    (просто чтобы лучше было видно), ночью — как фонарики */
+function drawLitItems(ctx: CanvasRenderingContext2D, s: RunState, look: Look, env: Env) {
+  const z = look.cam.zoom;
+  const x0 = look.cam.x - 40;
+  const x1 = look.cam.x + VIEW_W / z + 40;
+  const k = 0.35 + 0.65 * Math.min(1, env.night + env.rain * 0.4);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (const c of s.coins) {
+    if (c.taken || c.x < x0 || c.x > x1) continue;
+    const g = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, 30);
+    g.addColorStop(0, `rgba(255, 214, 110, ${0.42 * k})`);
+    g.addColorStop(1, "rgba(255, 200, 90, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(c.x - 30, c.y - 30, 60, 60);
+  }
+  for (const b of s.pickups) {
+    if (b.taken || b.x < x0 || b.x > x1) continue;
+    const col = b.kind === "magnet" ? "255, 150, 150" : b.kind === "totem" ? "255, 205, 120" : "170, 215, 255";
+    const R = 90;
+    const g = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, R);
+    g.addColorStop(0, `rgba(${col}, ${0.5 * k})`);
+    g.addColorStop(0.4, `rgba(${col}, ${0.18 * k})`);
+    g.addColorStop(1, `rgba(${col}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(b.x - R, b.y - R, R * 2, R * 2);
+  }
+  ctx.restore();
+  // монетки (сплющиваются — будто крутятся)
+  const spinK = Math.abs(Math.sin(s.time * 4));
+  const coinImg = itemArt("coin");
+  for (const c of s.coins) {
+    if (c.taken || c.x < x0 || c.x > x1) continue;
+    if (coinImg) {
+      // нарисованная монетка: «крутится» — сжимается по ширине
+      const w = COIN_SIZE * (0.2 + 0.8 * spinK);
+      ctx.drawImage(coinImg, c.x - w / 2, c.y - COIN_SIZE / 2, w, COIN_SIZE);
+      continue;
+    }
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, 3 + 8 * spinK, 11, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#f6d55c";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+
+  // бонусы: магнитик и пёрышко покачиваются в мягком свечении
+  for (const b of s.pickups) {
+    if (b.taken || b.x < x0 || b.x > x1) continue;
+    const by = b.y + Math.sin(s.time * 3 + b.x) * 4;
+    const R = 36;
+    const glow = ctx.createRadialGradient(b.x, by, 4, b.x, by, R);
+    glow.addColorStop(0, b.kind === "magnet" ? "rgba(255, 170, 170, .75)" : b.kind === "totem" ? "rgba(255, 214, 140, .85)" : "rgba(200, 225, 255, .8)");
+    glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(b.x, by, R, 0, Math.PI * 2);
+    ctx.fill();
+    const rot = Math.sin(s.time * (b.kind === "feather" ? 2 : 2.5) + b.x) * (b.kind === "feather" ? 0.35 : 0.2);
+    const img = itemArt(b.kind);
+    if (img) drawItem(ctx, img, b.x, by, 1, rot);
+    else if (b.kind === "magnet") drawMagnet(ctx, b.x, by, 1, rot);
+    else if (b.kind === "feather") drawFeather(ctx, b.x, by, 1, rot);
+    else drawTotemFallback(ctx, b.x, by, rot);
+  }
+
+}
