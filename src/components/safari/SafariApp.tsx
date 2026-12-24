@@ -65,6 +65,9 @@ export default function SafariApp() {
   const input = useRef<Input>({ down: false, pressed: false });
   const phaseRef = useRef<Phase>("menu");
   const lockUntil = useRef(0);
+  /** уведомления внизу во время забега: какие задания уже выполнены в этом забеге */
+  const [toasts, setToasts] = useState<{ id: string; text: string }[]>([]);
+  const toasted = useRef(new Set<string>());
   /** сколько секунд ещё показывать задания в замедлении */
   const introLeft = useRef(0);
   const [intro, setIntro] = useState(false);
@@ -147,6 +150,8 @@ export default function SafariApp() {
     replaceRun(newRun({ charId: s.char, board: s.board, zen, buffs }));
     input.current = { down: false, pressed: false };
     setResult(null);
+    toasted.current = new Set();
+    setToasts([]);
     // задания в замедлении — только в обычном режиме и пока они есть
     const show = !zen && currentMissions(s).length > 0;
     introLeft.current = show ? INTRO_SECS : 0;
@@ -316,6 +321,19 @@ export default function SafariApp() {
           getUp: s.getUp,
           danger: s.zen ? 0 : Math.max(0, Math.min(1, 1 - (gap - 80) / (AVALANCHE.maxGap * 0.7))),
         });
+        // задание выполнено прямо сейчас — уведомление внизу (засчитается в итогах забега)
+        if (!s.zen) {
+          const sv = saveRef.current;
+          for (const m of currentMissions(sv)) {
+            if (sv.done.includes(m.id) || toasted.current.has(m.id)) continue;
+            const v = Number(s.stats[m.stat] || 0) + (m.scope === "total" ? sv.totals[m.id] || 0 : 0);
+            if (v < m.n) continue;
+            toasted.current.add(m.id);
+            setToasts((t) => [...t, { id: m.id, text: m.text }]);
+            audio.current?.event({ t: "power", secs: 0 });
+            window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== m.id)), 3200);
+          }
+        }
       }
       raf = requestAnimationFrame(frame);
     };
@@ -327,10 +345,9 @@ export default function SafariApp() {
   const press = useCallback(() => {
     wakeSound();
     const ph = phaseRef.current;
-    // в магазине нажатия не запускают забег
-    if ((ph === "menu" || ph === "paused") && viewRef.current === "shop") return;
-    if (ph === "menu" || ph === "over") return start();
-    if (ph === "paused") return setPhase("play");
+    // забег начинается и продолжается только кнопками («Поехали!», «Ещё раз», «Продолжить»):
+    // случайное нажатие по экрану в меню, на паузе или на итогах ничего не запускает
+    if (ph !== "play") return;
     // нажатие во время показа заданий сразу возвращает нормальное время
     if (introLeft.current > 0) {
       introLeft.current = 0;
@@ -338,7 +355,7 @@ export default function SafariApp() {
     }
     input.current.down = true;
     input.current.pressed = true;
-  }, [start, wakeSound]);
+  }, [wakeSound]);
   const release = useCallback(() => {
     input.current.down = false;
   }, []);
@@ -581,6 +598,18 @@ export default function SafariApp() {
               </div>
             )}
             {!zen && !paused && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
+            {toasts.length > 0 && !paused && (
+              <div className="safari-toasts" aria-live="polite">
+                {toasts.map((t) => (
+                  <div key={t.id} className="safari-toast">
+                    <span className="mark">✓</span>
+                    <span>
+                      <b>Задание выполнено</b> {t.text}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {intro && phase === "play" && (
               <div className="safari-intro" aria-live="polite">
                 <b>Задания · уровень {save.level}</b>
@@ -800,18 +829,20 @@ export default function SafariApp() {
                     ))}
                 </>
               )}
-              <button className="safari-go" onClick={start}>
-                Ещё раз
-              </button>
-              <button
-                className="safari-link"
-                onClick={() => {
-                  setView("main");
-                  setPhase("menu");
-                }}
-              >
-                В меню
-              </button>
+              <div className="safari-over-btns">
+                <button className="safari-go" onClick={start}>
+                  Ещё раз
+                </button>
+                <button
+                  className="safari-go safari-go-alt"
+                  onClick={() => {
+                    setView("main");
+                    setPhase("menu");
+                  }}
+                >
+                  В меню
+                </button>
+              </div>
             </div>
           )
         )}
