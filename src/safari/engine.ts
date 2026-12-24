@@ -467,7 +467,7 @@ function generate(s: RunState, until: number) {
       s.genX += 500 + r() * 400;
     } else if (x > 1500 && roll < 0.6) {
       // камень, а над ним — дуга монеток, подсказывающая прыжок
-      const h = 16 + r() * 10;
+      const h = 26 + r() * 14;
       s.rocks.push({ x, h, done: false });
       if (!s.zen)
         for (let i = 0; i < 7; i++) {
