@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "../game/game.css";
 import "./safari.css";
-import { BOARDS, BUFFS, CHARACTERS, getCharacter, type Board, type BuffId, type Character } from "@/safari/content";
+import { BOARDS, BUFFS, CHARACTERS, getCharacter, type Board, type BuffId, type Character, type MissionStat } from "@/safari/content";
 import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { SafariAudio } from "./audio";
@@ -41,6 +41,20 @@ function Coin({ size = 20 }: { size?: number }) {
 
 const fmt = (n: number) => Math.round(n).toLocaleString("ru");
 
+/** уведомление внизу: ход задания или «выполнено» */
+interface Toast {
+  id: string;
+  key: string;
+  text: string;
+  done: boolean;
+  have: number;
+  need: number;
+}
+/** задания «на количество» — про них показываем, сколько сделано из скольких.
+    Метры, монетки, очки и рекорды (комбо, время в воздухе, двойное сальто) — нет: они растут непрерывно или
+    выполняются одним махом */
+const COUNT_STATS = new Set<MissionStat>(["flips", "perfect", "rocks", "honey", "syrup", "chasms", "pickups", "bounces", "smashed", "flipHoney", "flipRock", "flipChasm", "flipRamp", "perfectFlips"]);
+
 export default function SafariApp() {
   const [save, setSave] = useState<SafariSave>(EMPTY_SAFARI);
   const [ready, setReady] = useState(false);
@@ -63,8 +77,11 @@ export default function SafariApp() {
   const phaseRef = useRef<Phase>("menu");
   const lockUntil = useRef(0);
   /** уведомления внизу во время забега: какие задания уже выполнены в этом забеге */
-  const [toasts, setToasts] = useState<{ id: string; text: string }[]>([]);
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const toasted = useRef(new Set<string>());
+  /** сколько было по каждому заданию на прошлой проверке — чтобы показать «2 из 5», когда счётчик подрос */
+  const lastProg = useRef(new Map<string, number>());
+  const toastTimers = useRef(new Map<string, number>());
   /** сколько секунд ещё показывать задания в замедлении */
   const introLeft = useRef(0);
   const [intro, setIntro] = useState(false);
@@ -148,6 +165,9 @@ export default function SafariApp() {
     input.current = { down: false, pressed: false };
     setResult(null);
     toasted.current = new Set();
+    lastProg.current = new Map();
+    for (const tm of toastTimers.current.values()) window.clearTimeout(tm);
+    toastTimers.current = new Map();
     setToasts([]);
     // задания в замедлении — только в обычном режиме и пока они есть
     const show = !zen && currentMissions(s).length > 0;
@@ -326,17 +346,30 @@ export default function SafariApp() {
           getUp: s.getUp,
           danger: s.zen ? 0 : Math.max(0, Math.min(1, 1 - (gap - 80) / (AVALANCHE.maxGap * 0.7))),
         });
-        // задание выполнено прямо сейчас — уведомление внизу (засчитается в итогах забега)
+        // уведомления внизу: у заданий на количество — «2 из 5» каждый раз, как счётчик подрос;
+        // выполнено — «Задание выполнено» (засчитается в итогах забега)
         if (!s.zen) {
           const sv = saveRef.current;
           for (const m of currentMissions(sv)) {
             if (sv.done.includes(m.id) || toasted.current.has(m.id)) continue;
-            const v = Number(s.stats[m.stat] || 0) + (m.scope === "total" ? sv.totals[m.id] || 0 : 0);
-            if (v < m.n) continue;
-            toasted.current.add(m.id);
-            setToasts((t) => [...t, { id: m.id, text: m.text }]);
-            audio.current?.event({ t: "power", secs: 0 });
-            window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== m.id)), 3200);
+            const v = Math.floor(Number(s.stats[m.stat] || 0) + (m.scope === "total" ? sv.totals[m.id] || 0 : 0));
+            const was = lastProg.current.get(m.id);
+            lastProg.current.set(m.id, v);
+            const done = v >= m.n;
+            const counted = COUNT_STATS.has(m.stat) && m.n > 1;
+            if (!done && !(counted && was !== undefined && v > was)) continue;
+            if (done) {
+              toasted.current.add(m.id);
+              audio.current?.event({ t: "power", secs: 0 });
+            }
+            const toast: Toast = { id: m.id, text: m.text, done, have: Math.min(v, m.n), need: m.n, key: `${m.id}-${v}` };
+            setToasts((t) => (t.some((x) => x.id === m.id) ? t.map((x) => (x.id === m.id ? toast : x)) : [...t, toast]));
+            const old = toastTimers.current.get(m.id);
+            if (old) window.clearTimeout(old);
+            toastTimers.current.set(
+              m.id,
+              window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== m.id)), done ? 3200 : 2200),
+            );
           }
         }
       }
@@ -611,14 +644,28 @@ export default function SafariApp() {
             {!zen && !paused && hud.danger > 0 && <div className="safari-danger" style={{ opacity: hud.danger }} aria-hidden="true" />}
             {toasts.length > 0 && !paused && (
               <div className="safari-toasts" aria-live="polite">
-                {toasts.map((t) => (
-                  <div key={t.id} className="safari-toast">
-                    <span className="mark">✓</span>
-                    <span>
-                      <b>Задание выполнено</b> {t.text}
-                    </span>
-                  </div>
-                ))}
+                {toasts.map((t) =>
+                  t.done ? (
+                    <div key={t.key} className="safari-toast">
+                      <span className="mark">✓</span>
+                      <span>
+                        <b>Задание выполнено</b> {t.text}
+                      </span>
+                    </div>
+                  ) : (
+                    <div key={t.key} className="safari-toast progress">
+                      <span className="count">
+                        {t.have}/{t.need}
+                      </span>
+                      <span>
+                        {t.text}
+                        <i className="bar">
+                          <i style={{ width: `${(t.have / t.need) * 100}%` }} />
+                        </i>
+                      </span>
+                    </div>
+                  ),
+                )}
               </div>
             )}
             {intro && phase === "play" && (
