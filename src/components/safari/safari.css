@@ -194,3 +194,16 @@ html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behav
 .safari-reset-ask .safari-row { gap: 10px; }
 .safari-danger-btn { background: #f3b4a6; }
 @container (max-width: 480px) { .safari-reset { display: none; } }
+/* уведомления о выполненных заданиях — внизу во время забега */
+.safari-toasts { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 2; display: grid; gap: 6px; justify-items: center; pointer-events: none; width: max-content; max-width: 92%; }
+.safari-toast { display: flex; align-items: center; gap: 9px; padding: 6px 14px 7px 8px; font-size: 14px; background: rgba(255, 253, 248, .96); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
+  animation: safari-toast 3.2s ease both; }
+.safari-toast b { font-family: var(--hand); font-weight: 400; font-size: 16px; color: #2d8d5f; margin-right: 4px; }
+.safari-toast .mark { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #2d8d5f; color: #fff; font-weight: 800; font-size: 13px; }
+@keyframes safari-toast { 0% { opacity: 0; transform: translateY(14px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(6px); } }
+@container (max-width: 480px) { .safari-toast { font-size: 10.5px; padding: 3px 9px 4px 5px; } .safari-toast b { font-size: 12px; } .safari-toast .mark { width: 16px; height: 16px; font-size: 10px; } }
+
+/* итоги: «Ещё раз» и «В меню» — две одинаково крупные кнопки */
+.safari-over-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.safari-over-btns .safari-go { margin-top: 0; }
+.safari-go-alt { background: var(--card); }
