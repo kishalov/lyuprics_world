@@ -202,6 +202,31 @@ export interface RunStats {
   bounces: number;
   smashed: number;
   score: number;
+  /** для заданий: отскоки от мёда, проезды по сиропу, перепрыгнутые пропасти, подобранные бонусы */
+  honey: number;
+  syrup: number;
+  chasms: number;
+  pickups: number;
+  /** больше всего сальто за один прыжок */
+  maxFlipsJump: number;
+  /** самый длинный отрезок без падений, м */
+  cleanDist: number;
+  /** связки: сальто в прыжке, где был отскок от мёда / от камня / перелёт пропасти / трамплин;
+      сальто с идеальным приземлением; больше всего сальто за один перелёт пропасти */
+  flipHoney: number;
+  flipRock: number;
+  flipChasm: number;
+  flipRamp: number;
+  perfectFlips: number;
+  maxFlipsChasm: number;
+}
+
+/** что случилось за текущий полёт — для связок в заданиях */
+interface AirChain {
+  honey: boolean;
+  rock: boolean;
+  chasm: boolean;
+  ramp: boolean;
 }
 
 export type SafariEvent =
@@ -242,6 +267,10 @@ export interface RunState {
   syrups: Syrup[];
   pickups: Pickup[];
   chasms: Chasm[];
+  /** что было за текущий полёт (для связок в заданиях) */
+  air: AirChain;
+  /** откуда считается отрезок без падений, px */
+  cleanFrom: number;
   /** пропасть, в которую герой сейчас падает (уже не долетит) */
   falling: Chasm | null;
   /** чем закончился забег */
@@ -321,7 +350,32 @@ export function newRun(opts: { seed?: number; charId: string; board?: string; ze
     knocked: false,
     getUp: 0,
     avalanche: { x: x - AVALANCHE.startGap, speed: AVALANCHE.minSpeed, avg: speed },
-    stats: { distance: 0, flips: 0, coins: 0, perfect: 0, maxCombo: 0, bestAir: 0, rocks: 0, bounces: 0, smashed: 0, score: 0 },
+    stats: {
+      distance: 0,
+      flips: 0,
+      coins: 0,
+      perfect: 0,
+      maxCombo: 0,
+      bestAir: 0,
+      rocks: 0,
+      bounces: 0,
+      smashed: 0,
+      score: 0,
+      honey: 0,
+      syrup: 0,
+      chasms: 0,
+      pickups: 0,
+      maxFlipsJump: 0,
+      cleanDist: 0,
+      flipHoney: 0,
+      flipRock: 0,
+      flipChasm: 0,
+      flipRamp: 0,
+      perfectFlips: 0,
+      maxFlipsChasm: 0,
+    },
+    air: { honey: false, rock: false, chasm: false, ramp: false },
+    cleanFrom: x,
     startX: x,
     time: 0,
     over: false,
@@ -578,6 +632,7 @@ export function step(s: RunState, input: Input) {
       if (syrup.x !== s.syrupSeen) {
         s.syrupSeen = syrup.x;
         p.speed += PHYS.syrupKick;
+        s.stats.syrup++;
         s.events.push({ t: "syrup" });
       }
       p.speed = Math.min(maxSpeed * PHYS.syrupMax, p.speed + PHYS.syrupAccel * dt);
@@ -618,6 +673,7 @@ export function step(s: RunState, input: Input) {
         p.vy -= PHYS.rampBoost;
         p.rot = 0;
         p.airTime = 0;
+        s.air.ramp = true;
         s.events.push({ t: "ramp" });
       } else if (groundY(s, nx) > ballistic + 0.5) {
         // земля уходит вниз быстрее, чем падаем, — слетаем с гребня
@@ -638,12 +694,18 @@ export function step(s: RunState, input: Input) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.airTime += dt;
-    // пропасть: долетел до дальнего края слишком низко — стенка, отбрасывает назад
+    // пропасть: долетел до дальнего края слишком низко — стенка, отбрасывает назад;
+    // перелетел дальний край поверху — пропасть перепрыгнута
     for (const c of s.chasms) {
       const end = c.x + c.w;
-      if (prevX < end && p.x >= end && p.y > T.y(end) + CHASM.wallGrace) {
-        p.x = end - 1;
-        p.vx = -40;
+      if (prevX < end && p.x >= end && !s.falling) {
+        if (p.y > T.y(end) + CHASM.wallGrace) {
+          p.x = end - 1;
+          p.vx = -40;
+        } else {
+          s.stats.chasms++;
+          s.air.chasm = true;
+        }
       }
     }
     // провалился ниже дальнего края — уже не долетит: падает в пропасть
@@ -762,6 +824,7 @@ export function step(s: RunState, input: Input) {
     b.taken = true;
     if (b.kind === "magnet") s.magnet = PICKUP.magnetTime;
     else s.feather = PICKUP.featherTime;
+    s.stats.pickups++;
     s.events.push({ t: "pickup", kind: b.kind });
   }
 
@@ -796,6 +859,7 @@ export function step(s: RunState, input: Input) {
   const dist = Math.max(0, (p.x - s.startX) / METER);
   if (!s.zen) s.stats.score += Math.max(0, dist - s.stats.distance) * SCORE.perMeter;
   s.stats.distance = dist;
+  if (!s.knocked) s.stats.cleanDist = Math.max(s.stats.cleanDist, (p.x - s.cleanFrom) / METER);
 
   // впереди — новые монетки и камни, позади — уборка
   generate(s, p.x + 2600);
@@ -830,6 +894,7 @@ function rockTop(s: RunState, rk: Rock, x: number, half = rk.h * 1.05) {
 /** отскок от камня сверху: подбрасывает вверх, считается трюком и продлевает комбо */
 function bounce(s: RunState, top: number) {
   const p = s.rider;
+  s.air.rock = true;
   p.y = top - 1;
   p.vy = -PHYS.bounce;
   p.vx += PHYS.bounceBoost;
@@ -847,9 +912,30 @@ function bounce(s: RunState, top: number) {
 
 /** упал на мёд сверху: подбрасывает высоко при любом угле; сальто в этом прыжке засчитываются,
     сам отскок — трюк, продлевает комбо */
+/** сальто, засчитанные при касании (приземление или мёд): рекорды и связки для заданий */
+function creditFlips(s: RunState, flips: number, perfect: boolean) {
+  if (!flips) return;
+  const st = s.stats;
+  const a = s.air;
+  st.maxFlipsJump = Math.max(st.maxFlipsJump, flips);
+  if (a.honey) st.flipHoney++;
+  if (a.rock) st.flipRock++;
+  if (a.ramp) st.flipRamp++;
+  if (a.chasm) {
+    st.flipChasm++;
+    st.maxFlipsChasm = Math.max(st.maxFlipsChasm, flips);
+  }
+  if (perfect) st.perfectFlips++;
+}
+const resetAir = (s: RunState) => (s.air = { honey: false, rock: false, chasm: false, ramp: false });
+
 function honeyBounce(s: RunState, gy: number) {
   const p = s.rider;
   const flips = Math.floor((Math.abs(p.rot) + 0.9) / (Math.PI * 2));
+  s.stats.honey++;
+  // сальто, закрученное перед мёдом, тоже связка «мёд + сальто»
+  s.air.honey = true;
+  creditFlips(s, flips, false);
   s.stats.bestAir = Math.max(s.stats.bestAir, p.airTime);
   let points = 0;
   if (flips) {
@@ -877,10 +963,15 @@ function land(s: RunState, gy: number, tolerance: number) {
   const diff = wrap(p.angle - th);
   p.y = gy;
   s.stats.bestAir = Math.max(s.stats.bestAir, p.airTime);
-  if (Math.abs(diff) > tolerance) return fall(s);
+  if (Math.abs(diff) > tolerance) {
+    resetAir(s);
+    return fall(s);
+  }
 
   const flips = Math.floor((Math.abs(p.rot) + 0.9) / (Math.PI * 2));
   const perfect = Math.abs(diff) < PHYS.perfect;
+  creditFlips(s, flips, perfect && p.airTime > 0.35);
+  resetAir(s);
   // скорость после приземления: проекция на склон, но не меньше почти всей скорости полёта —
   // при посадке на подъём или ровное место чистая проекция «съедала» почти половину разгона
   let speed = Math.max(p.vx * Math.cos(th) + p.vy * Math.sin(th), Math.hypot(p.vx, p.vy) * PHYS.landKeep);
@@ -932,6 +1023,8 @@ function fellIn(s: RunState, c: Chasm) {
   p.speed = Math.max(PHYS.getUpSpeed + 60, p.speed * 0.5);
   s.combo = 0;
   s.comboTimer = 0;
+  s.cleanFrom = p.x;
+  resetAir(s);
   s.events.push({ t: "chasm", saved: true });
 }
 
@@ -965,6 +1058,7 @@ function fall(s: RunState) {
   s.power = 0;
   s.knocked = true;
   s.getUp = 0;
+  s.cleanFrom = p.x;
   s.events.push({ t: "knock" });
 }
 

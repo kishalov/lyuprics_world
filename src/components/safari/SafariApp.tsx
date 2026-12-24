@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "../game/game.css";
 import "./safari.css";
-import { BOARDS, BUFFS, CHARACTERS, LEVELS, getCharacter, type Board, type BuffId, type Character } from "@/safari/content";
+import { BOARDS, BUFFS, CHARACTERS, getCharacter, type Board, type BuffId, type Character } from "@/safari/content";
 import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { SafariAudio } from "./audio";
@@ -467,7 +467,7 @@ export default function SafariApp() {
   }, [ready, save.level, save.chars]);
 
   const missions = currentMissions(save);
-  const allDone = save.level > LEVELS.length;
+  const allDone = false; // уровни заданий теперь бесконечные
 
   const inRun = phase === "play" || phase === "paused";
   const paused = phase === "paused";
