@@ -1269,33 +1269,54 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
 
 /* ---------- нарисованные доски ----------
    boards/<id доски>.png 192×72 (×3), нос вправо, середина по x. feet — линия подошв в картинке,
-   bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом. */
-const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number }> = {
+   bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом.
+   Анимированная доска: boards/<id>-1..N.png (frames: N, fps), кадры идут туда-обратно (1-2-3-4-3-2…),
+   чтобы последний кадр не перескакивал на первый. */
+const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number }> = {
   // sink — на сколько px мира доска утоплена в траву
   own: { feet: 46, bottom: 70, sink: 5 },
   mushroom: { feet: 46, bottom: 70, sink: 5 },
+  prism: { feet: 44, bottom: 68, sink: 5, frames: 4, fps: 5 },
 };
-const boardImgs: Record<string, HTMLImageElement> = {};
+const boardImgs: Record<string, HTMLImageElement[]> = {};
 let boardsLoading = false;
-export function boardArt(b: Board) {
+export function boardArt(b: Board, t = 0) {
   if (!boardsLoading && typeof window !== "undefined") {
     boardsLoading = true;
-    for (const id of Object.keys(BOARD_ART)) {
-      const img = new Image();
-      img.onload = () => (boardImgs[id] = img);
-      img.src = `/game/safari/boards/${id}.png`;
+    for (const [id, a] of Object.entries(BOARD_ART)) {
+      boardImgs[id] = [];
+      const n = a.frames ?? 1;
+      for (let i = 0; i < n; i++) {
+        const img = new Image();
+        img.onload = () => (boardImgs[id][i] = img);
+        img.src = n > 1 ? `/game/safari/boards/${id}-${i + 1}.png` : `/game/safari/boards/${id}.png`;
+      }
     }
   }
-  const img = boardImgs[b.id];
-  return img ? { img, ...BOARD_ART[b.id] } : null;
+  const a = BOARD_ART[b.id];
+  const imgs = boardImgs[b.id];
+  if (!a || !imgs?.[0]) return null;
+  const n = a.frames ?? 1;
+  let f = 0;
+  if (n > 1) {
+    const cyc = 2 * n - 2;
+    const k = Math.floor(Math.max(0, t) * (a.fps ?? 6)) % cyc;
+    f = k < n ? k : cyc - k;
+  }
+  return { img: imgs[f] ?? imgs[0], ...a };
+}
+export function boardAnimated(b: Board) {
+  return (BOARD_ART[b.id]?.frames ?? 1) > 1;
 }
 /* ---------- шлейфы досок ----------
    boards/trail/<id>-1..N.png 48×48 (×3 → 16 px мира), частичка по центру.
    Частички вылетают из-под хвоста доски, падают, подпрыгивают и катятся по траве, потом тают. */
 interface TrailBit { img: number; x: number; y: number; vx: number; vy: number; k: number; rot: number; spin: number; t: number; life: number }
 /** roll — падает, подпрыгивает и катится; flutter — лёгкое, кружится и медленно опускается */
-type TrailStyle = "roll" | "flutter";
+/** sparkle — осколки кристалла: парят позади, вращаются и мерцают */
+type TrailStyle = "roll" | "flutter" | "sparkle";
 const BOARD_TRAIL: Record<string, { count: number; rateGround: number; rateAir: number; life: number; bounce: number; style: TrailStyle }> = {
+  prism: { count: 3, rateGround: 8, rateAir: 6, life: 1.3, bounce: 0, style: "sparkle" },
   own: { count: 3, rateGround: 7, rateAir: 4, life: 1.8, bounce: 0, style: "flutter" },
   mushroom: { count: 3, rateGround: 9, rateAir: 3, life: 1.5, bounce: 0.45, style: "roll" },
 };
@@ -1334,7 +1355,7 @@ function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
         x: p.x + tx * Math.cos(a) - ty * Math.sin(a),
         y: p.y + tx * Math.sin(a) + ty * Math.cos(a),
         vx: p.vx * (0.2 + Math.random() * 0.25) - 30,
-        vy: cfg.style === "flutter" ? -60 - Math.random() * 120 : -120 - Math.random() * 160,
+        vy: cfg.style === "flutter" ? -60 - Math.random() * 120 : cfg.style === "sparkle" ? -40 - Math.random() * 110 : -120 - Math.random() * 160,
         k: 0.7 + Math.random() * 0.5,
         rot: Math.random() * 0.6 - 0.3,
         spin: (Math.random() - 0.5) * 4,
@@ -1347,11 +1368,23 @@ function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   const T = s.terrain;
   const bounce = cfg?.bounce ?? 0.45;
   const flutter = cfg?.style === "flutter";
+  const sparkle = cfg?.style === "sparkle";
   for (const b of look.trail) {
     b.t += dt;
+    if (sparkle) {
+      // осколок: почти невесомый, тормозит в воздухе, крутится и мерцает
+      b.vy += 120 * dt;
+      b.vy *= 1 - 1.8 * dt;
+      b.vx *= 1 - 1.5 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.rot += b.spin * 1.5 * dt;
+    }
     const r = 8 * b.k; // половина частички в px мира
     const gy = T.y(b.x) - r * 0.8;
-    if (flutter) {
+    if (sparkle) {
+      if (b.y > gy) b.y = gy;
+    } else if (flutter) {
       // листик: сопротивление воздуха, плавное покачивание из стороны в сторону
       b.vy += 300 * dt;
       b.vy *= 1 - 2.2 * dt;
@@ -1371,7 +1404,7 @@ function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
       b.y += b.vy * dt;
       b.rot += b.spin * dt;
     }
-    if (!flutter && b.y > gy) {
+    if (!flutter && !sparkle && b.y > gy) {
       // подпрыгнул и покатился по траве
       b.y = gy;
       if (b.vy > 0) b.vy = b.vy > 60 ? -b.vy * bounce : 0;
@@ -1381,9 +1414,10 @@ function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     const img = imgs?.[b.img];
     if (!img) continue;
     const fade = Math.min(1, (b.life - b.t) / 0.35);
-    const k = (b.k / ART_SCALE) * (0.6 + 0.4 * Math.max(0, fade));
+    const twinkle = sparkle ? 0.75 + 0.25 * Math.sin(b.t * 18 + b.spin * 5) : 1;
+    const k = (b.k / ART_SCALE) * (0.6 + 0.4 * Math.max(0, fade)) * twinkle;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, fade);
+    ctx.globalAlpha = Math.max(0, fade) * (sparkle ? 0.7 + 0.3 * twinkle : 1);
     ctx.translate(b.x, b.y);
     ctx.rotate(b.rot);
     ctx.drawImage(img, -img.width * k * 0.5, -img.height * k * 0.5, img.width * k, img.height * k);
@@ -1402,7 +1436,7 @@ function boardDeck(b: Board) {
 /** доска в своих координатах: середина по x — 0, верх — y −7, низ — y 1.
     own — цвет «родной» доски героя, t — время (для мерцания и переливов) */
 export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, own: string, t: number, outline = 3) {
-  const art = boardArt(b);
+  const art = boardArt(b, t);
   if (art) {
     const k = 1 / ART_SCALE;
     ctx.drawImage(art.img, -art.img.width * k * 0.5, 1 + (art.sink ?? 0) - art.bottom * k, art.img.width * k, art.img.height * k);
