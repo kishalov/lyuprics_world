@@ -22,10 +22,10 @@ export interface Character {
 
 export const CHARACTERS: Character[] = [
   { id: "lyupi", name: "Люпи", skill: "Ровный ход — без особенностей, но и без слабостей.", skillId: "none", unlock: {}, body: "#8fc27a", board: "#f2b46b" },
-  { id: "pupo", name: "Пупо", skill: "Вертушка — крутит сальто на четверть быстрее.", skillId: "spin", unlock: { level: 5 }, body: "#f0a6c8", board: "#8cc5dd" },
-  { id: "shushin", name: "Шушинь", skill: "Светлячок — пятнышко на груди притягивает монетки рядом.", skillId: "glow", unlock: { level: 10 }, body: "#c0c47c", board: "#f6d55c" },
-  { id: "koreshok", name: "Корешок", skill: "Крепыш — проезжает сквозь камни, только чуть теряет скорость.", skillId: "tough", unlock: { level: 15 }, body: "#c49a6c", board: "#b49ad8" },
-  { id: "pitric", name: "Питриц", skill: "Старый искатель — приземляется даже под неудобным углом.", skillId: "lenient", unlock: { level: 20 }, body: "#bdb5aa", board: "#f19a86" },
+  { id: "pupo", name: "Пупо", skill: "Вертушка — крутит сальто на четверть быстрее.", skillId: "spin", unlock: { level: 5, price: 5000 }, body: "#f0a6c8", board: "#8cc5dd" },
+  { id: "shushin", name: "Шушинь", skill: "Светлячок — пятнышко на груди притягивает монетки рядом.", skillId: "glow", unlock: { level: 10, price: 10000 }, body: "#c0c47c", board: "#f6d55c" },
+  { id: "koreshok", name: "Корешок", skill: "Крепыш — проезжает сквозь камни, только чуть теряет скорость.", skillId: "tough", unlock: { level: 15, price: 15000 }, body: "#c49a6c", board: "#b49ad8" },
+  { id: "pitric", name: "Питриц", skill: "Старый искатель — приземляется даже под неудобным углом.", skillId: "lenient", unlock: { level: 20, price: 20000 }, body: "#bdb5aa", board: "#f19a86" },
 ];
 export const getCharacter = (id: string) => CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
 
