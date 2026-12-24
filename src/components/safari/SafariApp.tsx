@@ -33,13 +33,10 @@ const EPIC_OUT = 4;
 /** последние столько секунд замедление плавно уходит */
 const INTRO_EASE = 0.7;
 
+/** монетка в табло и меню — та же нарисованная картинка, что и в игре */
 function Coin({ size = 20 }: { size?: number }) {
-  return (
-    <svg className="coin" width={size} height={size} viewBox="-12 -12 24 24" aria-hidden="true">
-      <circle r="10" fill="#f6d55c" stroke="#1c1917" strokeWidth="2.4" />
-      <path d="M-3 -5 v10 M3 -5 v10" stroke="#1c1917" strokeWidth="2" strokeLinecap="round" opacity=".5" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="coin" src="/game/safari/items/coin.png" width={size} height={size} alt="" aria-hidden="true" />;
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString("ru");
@@ -56,7 +53,7 @@ export default function SafariApp() {
   const [touch, setTouch] = useState(false);
   const [phase, setPhase] = useState<Phase>("menu");
   const [zen, setZen] = useState(false);
-  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, magnet: 0, feather: 0, knocked: false, getUp: 0, danger: 0 });
+  const [hud, setHud] = useState({ score: 0, coins: 0, dist: 0, combo: 0, kmh: 0, power: 0, magnet: 0, feather: 0, totem: false, knocked: false, getUp: 0, danger: 0 });
   const [result, setResult] = useState<(RunResult & { score: number; dist: number; coins: number; zen: boolean; end?: "avalanche" | "chasm" | "quit" }) | null>(null);
 
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -245,7 +242,14 @@ export default function SafariApp() {
               lk.honeyHinted = true;
             }
             else if (e.t === "pickup")
-              addPopup(lk, s, e.kind === "magnet" ? "Магнит!" : "Пёрышко!", e.kind === "magnet" ? "#d0434d" : "#8f7bbd", e.kind === "magnet" ? "монетки летят к вам" : "прыжки выше, падать мягче");
+              addPopup(
+                lk,
+                s,
+                e.kind === "magnet" ? "Магнит!" : e.kind === "feather" ? "Пёрышко!" : "Тотем возврата!",
+                e.kind === "magnet" ? "#d0434d" : e.kind === "feather" ? "#4f8fc0" : "#8a4fc2",
+                e.kind === "magnet" ? "монетки летят к вам" : e.kind === "feather" ? "прыжки выше, падать мягче" : "спасёт от одной пропасти",
+              );
+            else if (e.t === "totem") addPopup(lk, s, "Тотем вернул!", "#8a4fc2", "вы на том краю");
             else if (e.t === "chasm" && e.saved && s.zen) addPopup(lk, s, "Уф, перелетели!", "#6b58a3");
             else if (e.t === "syrup") addPopup(lk, s, "Сироп!", "#d6458a", "разгон!");
             else if (e.t === "honey") {
@@ -317,6 +321,7 @@ export default function SafariApp() {
           power: s.power > 0 ? s.power / s.powerFull : 0,
           magnet: s.magnet / PICKUP.magnetTime,
           feather: s.feather / PICKUP.featherTime,
+          totem: s.totem,
           knocked: s.knocked,
           getUp: s.getUp,
           danger: s.zen ? 0 : Math.max(0, Math.min(1, 1 - (gap - 80) / (AVALANCHE.maxGap * 0.7))),
@@ -566,12 +571,18 @@ export default function SafariApp() {
                     ← Лавина!
                   </span>
                 )}
-                {(hud.magnet > 0 || hud.feather > 0) && (
+                {(hud.magnet > 0 || hud.feather > 0 || hud.totem) && (
                   <span className="hud-bonus">
                     {hud.magnet > 0 && (
                       <span title="Магнит: монетки летят к вам">
                         <MagnetIcon />
                         <i style={{ width: `${hud.magnet * 64}px` }} />
+                      </span>
+                    )}
+                    {hud.totem && (
+                      <span className="totem" title="Тотем возврата: спасёт от одной пропасти">
+                        <TotemIcon />
+                        <small>при себе</small>
                       </span>
                     )}
                     {hud.feather > 0 && (
@@ -900,25 +911,18 @@ function BuffLine({ save }: { save: SafariSave }) {
 }
 
 function MagnetIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-      <path d="M6 4v8a6 6 0 0 0 12 0V4" fill="none" stroke="#1c1917" strokeWidth="7" />
-      <path d="M6 4v8a6 6 0 0 0 12 0V4" fill="none" stroke="#e0505a" strokeWidth="4" />
-      <path d="M3.5 3h5v4h-5zM15.5 3h5v4h-5z" fill="#e6e9ee" stroke="#1c1917" strokeWidth="1.5" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/game/safari/items/magnet.png" width={20} height={20} alt="" aria-hidden="true" />;
+}
+function FeatherIcon() {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/game/safari/items/feather.png" width={20} height={20} alt="" aria-hidden="true" />;
+}
+function TotemIcon() {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/game/safari/items/totem.png" width={20} height={20} alt="" aria-hidden="true" />;
 }
 
-function FeatherIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-      <g transform="rotate(-35 12 12)">
-        <path d="M12 2c6 4 6 13 1 18h-2C6 15 6 6 12 2z" fill="#fbf8ff" stroke="#1c1917" strokeWidth="1.6" strokeLinejoin="round" />
-        <path d="M12 4q.6 9 0 18" stroke="#8f7bbd" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-      </g>
-    </svg>
-  );
-}
 
 /** доска в карточке магазина: крупно, с живыми переливами и мерцанием */
 function BoardPreview({ board, own }: { board: Board; own: string }) {

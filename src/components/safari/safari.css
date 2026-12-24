@@ -207,3 +207,5 @@ html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behav
 .safari-over-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
 .safari-over-btns .safari-go { margin-top: 0; }
 .safari-go-alt { background: var(--card); }
+.hud-bonus .totem small { font-size: 12px; color: #6d3fa0; }
+.hud-bonus img, .coin { image-rendering: auto; display: inline-block; vertical-align: -3px; }

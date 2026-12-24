@@ -351,11 +351,18 @@ export class SafariAudio {
         this.hiss(t, 0.5, 2000, 5000, 0.03);
         break;
       case "pickup":
-        (e.kind === "magnet" ? [0, 4, 7, 12] : [12, 9, 14, 19]).forEach((n, i) => this.pluck(hz(n + 7), t + i * 0.06, 0.06, this.sfx!, 0.8));
+        (e.kind === "magnet" ? [0, 4, 7, 12] : e.kind === "feather" ? [12, 9, 14, 19] : [-5, 0, 4, 7]).forEach((n, i) =>
+          this.pluck(hz(n + 7), t + i * (e.kind === "totem" ? 0.1 : 0.06), 0.06, this.sfx!, e.kind === "totem" ? 1.4 : 0.8),
+        );
         if (e.kind === "feather") this.hiss(t, 0.7, 3000, 1200, 0.03);
         break;
       case "power":
         [0, 4, 7, 11, 14].forEach((n, i) => this.pluck(hz(n + 12), t + i * 0.05, 0.05, this.sfx!, 1.1));
+        break;
+      case "totem":
+        // тотем вернул: глубокий колокол и подъём
+        this.tone(hz(-5), t, 1.2, 0.07, "sine", 1);
+        [0, 7, 12, 16].forEach((n, i) => this.pluck(hz(n + 7), t + 0.08 + i * 0.08, 0.05, this.sfx!, 1));
         break;
       case "shield":
         this.tone(hz(12), t, 0.5, 0.05, "sine", 0.8);

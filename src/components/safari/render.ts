@@ -502,8 +502,15 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
 
   // монетки (сплющиваются — будто крутятся)
   const spinK = Math.abs(Math.sin(s.time * 4));
+  const coinImg = itemArt("coin");
   for (const c of s.coins) {
     if (c.taken || c.x < x0 || c.x > x1) continue;
+    if (coinImg) {
+      // нарисованная монетка: «крутится» — сжимается по ширине
+      const w = COIN_SIZE * (0.2 + 0.8 * spinK);
+      ctx.drawImage(coinImg, c.x - w / 2, c.y - COIN_SIZE / 2, w, COIN_SIZE);
+      continue;
+    }
     ctx.beginPath();
     ctx.ellipse(c.x, c.y, 3 + 8 * spinK, 11, 0, 0, Math.PI * 2);
     ctx.fillStyle = "#f6d55c";
@@ -517,15 +524,20 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   for (const b of s.pickups) {
     if (b.taken || b.x < x0 || b.x > x1) continue;
     const by = b.y + Math.sin(s.time * 3 + b.x) * 4;
-    const glow = ctx.createRadialGradient(b.x, by, 4, b.x, by, 30);
-    glow.addColorStop(0, b.kind === "magnet" ? "rgba(255, 170, 170, .75)" : "rgba(220, 205, 255, .8)");
+    const R = 36;
+    const glow = ctx.createRadialGradient(b.x, by, 4, b.x, by, R);
+    glow.addColorStop(0, b.kind === "magnet" ? "rgba(255, 170, 170, .75)" : b.kind === "totem" ? "rgba(255, 214, 140, .85)" : "rgba(200, 225, 255, .8)");
     glow.addColorStop(1, "rgba(255, 255, 255, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(b.x, by, 30, 0, Math.PI * 2);
+    ctx.arc(b.x, by, R, 0, Math.PI * 2);
     ctx.fill();
-    if (b.kind === "magnet") drawMagnet(ctx, b.x, by, 1, Math.sin(s.time * 2.5 + b.x) * 0.25);
-    else drawFeather(ctx, b.x, by, 1, Math.sin(s.time * 2 + b.x) * 0.35);
+    const rot = Math.sin(s.time * (b.kind === "feather" ? 2 : 2.5) + b.x) * (b.kind === "feather" ? 0.35 : 0.2);
+    const img = itemArt(b.kind);
+    if (img) drawItem(ctx, img, b.x, by, 1, rot);
+    else if (b.kind === "magnet") drawMagnet(ctx, b.x, by, 1, rot);
+    else if (b.kind === "feather") drawFeather(ctx, b.x, by, 1, rot);
+    else drawTotemFallback(ctx, b.x, by, rot);
   }
 
   // травинки и пыльца из-под доски
@@ -592,7 +604,19 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   // пёрышко: кружит над героем, в конце мигает
   if (s.feather > 0 && (s.feather > 1.5 || Math.floor(s.time * 8) % 2 === 0)) {
     const a = s.time * 2.4;
-    drawFeather(ctx, p.x + Math.cos(a) * 26, p.y - 64 + Math.sin(a * 2) * 5, 0.95, Math.sin(a) * 0.5);
+    const fx = p.x + Math.cos(a) * 26;
+    const fy = p.y - 64 + Math.sin(a * 2) * 5;
+    const fimg = itemArt("feather");
+    if (fimg) drawItem(ctx, fimg, fx, fy, 0.6, Math.sin(a) * 0.5);
+    else drawFeather(ctx, fx, fy, 0.95, Math.sin(a) * 0.5);
+  }
+  // тотем возврата при себе: маленький, парит у героя за спиной
+  if (s.totem) {
+    const tx = p.x - 34;
+    const ty = p.y - 70 + Math.sin(s.time * 2.2) * 4;
+    const timg = itemArt("totem");
+    if (timg) drawItem(ctx, timg, tx, ty, 0.5, Math.sin(s.time * 1.7) * 0.15);
+    else drawTotemFallback(ctx, tx, ty, 0);
   }
 
   // разгон от сиропа: розовые полосы скорости за героем
@@ -2100,6 +2124,52 @@ function drawWind(ctx: CanvasRenderingContext2D, look: Look, env: Env, dt: numbe
     }
   }
   e.gusts = e.gusts.filter((g) => g.age < g.life);
+  ctx.restore();
+}
+
+/* ---------- нарисованные предметы: монетка, магнитик, пёрышко, тотем возврата ----------
+   public/game/safari/items/<имя>.png. Монетка 96×96 рисуется размером COIN_SIZE и «крутится» сжатием
+   по ширине; бонусы 144×144 — в масштабе ×3 (48 px в мире), свечение вокруг — кодом.
+   Пока картинки не загрузились — рисуем кодом. */
+
+const COIN_SIZE = 24;
+const ITEMS = ["coin", "magnet", "feather", "totem"] as const;
+const items: Partial<Record<(typeof ITEMS)[number], HTMLImageElement>> = {};
+let itemsLoading = false;
+function itemArt(name: (typeof ITEMS)[number]) {
+  if (!itemsLoading && typeof window !== "undefined") {
+    itemsLoading = true;
+    for (const n of ITEMS) {
+      const img = new Image();
+      img.onload = () => (items[n] = img);
+      img.src = `/game/safari/items/${n}.png`;
+    }
+  }
+  return items[name];
+}
+
+function drawItem(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, k: number, rot: number) {
+  const w = (img.width / ART_SCALE) * k;
+  const h = (img.height / ART_SCALE) * k;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
+/** тотем, пока картинка не загрузилась: фиолетовый столбик с лицом */
+function drawTotemFallback(ctx: CanvasRenderingContext2D, x: number, y: number, rot: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  ctx.roundRect(-9, -20, 18, 40, 7);
+  ctx.fillStyle = "#8f5fc2";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
   ctx.restore();
 }
 
