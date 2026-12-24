@@ -1271,12 +1271,13 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
    boards/<id доски>.png 192×72 (×3), нос вправо, середина по x. feet — линия подошв в картинке,
    bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом.
    Анимированная доска: boards/<id>-1..N.png (frames: N, fps), кадры идут туда-обратно (1-2-3-4-3-2…),
-   чтобы последний кадр не перескакивал на первый. */
+   чтобы последний кадр не перескакивал на первый; loop: true — подряд по кругу (1-2-3-4-1…). */
 /** glow — доска светится: в темноте она источник света (свечение вокруг, сама и её осколки не темнеют) */
-const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number; glow?: [number, number, number][] }> = {
+const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number; loop?: boolean; glow?: [number, number, number][] }> = {
   // sink — на сколько px мира доска утоплена в траву
   own: { feet: 46, bottom: 70, sink: 5 },
-  mushroom: { feet: 46, bottom: 70, sink: 5 },
+  // кадры уже нарисованы по кругу (4-й ведёт обратно к 1-му) — играем подряд, а не туда-обратно
+  mushroom: { feet: 46, bottom: 70, sink: 5, frames: 4, fps: 8, loop: true },
   // цвет свечения по кадрам: от розового к сиреневому
   prism: { feet: 44, bottom: 68, sink: 5, frames: 4, fps: 5, glow: [[255, 120, 200], [240, 120, 230], [200, 130, 255], [160, 140, 255]] },
 };
@@ -1301,9 +1302,13 @@ export function boardArt(b: Board, t = 0) {
   const n = a.frames ?? 1;
   let f = 0;
   if (n > 1) {
-    const cyc = 2 * n - 2;
-    const k = Math.floor(Math.max(0, t) * (a.fps ?? 6)) % cyc;
-    f = k < n ? k : cyc - k;
+    const step = Math.floor(Math.max(0, t) * (a.fps ?? 6));
+    if (a.loop) f = step % n;
+    else {
+      const cyc = 2 * n - 2;
+      const k = step % cyc;
+      f = k < n ? k : cyc - k;
+    }
   }
   return { img: imgs[f] ?? imgs[0], frame: f, ...a };
 }
