@@ -816,11 +816,11 @@ export default function SafariApp() {
                           </button>
                         ) : st === "level" ? (
                           <span className="safari-small">
-                            Откроется на {c.unlock.level} уровне заданий{c.unlock.price ? `, потом — за ${c.unlock.price} монеток` : ""}
+                            Откроется на {c.unlock.level} уровне заданий{c.unlock.price ? `, потом — за ${c.unlock.price.toLocaleString("ru-RU")} монеток` : ""}
                           </span>
                         ) : (
                           <button className="safari-btn" disabled={paused || save.coins < (c.unlock.price || 0)} onClick={() => pickChar(c)}>
-                            Открыть · <Coin size={15} /> {c.unlock.price}
+                            Открыть · <Coin size={15} /> {(c.unlock.price || 0).toLocaleString("ru-RU")}
                           </button>
                         )}
                       </li>
@@ -882,7 +882,7 @@ export default function SafariApp() {
                   {result.levelUp &&
                     CHARACTERS.filter((c) => c.unlock.level === result.levelUp).map((c) => (
                       <p key={c.id} className="safari-level">
-                        Новый герой: {c.name}! Выбрать — в магазине, вкладка «Герои»
+                        Новый герой: {c.name}! {c.unlock.price ? `Купить за ${c.unlock.price.toLocaleString("ru-RU")} монеток` : "Выбрать"} — в магазине, вкладка «Герои»
                       </p>
                     ))}
                 </>
