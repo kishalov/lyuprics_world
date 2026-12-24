@@ -3,7 +3,7 @@
    Всё хранится в браузере (localStorage), как и в «Охоте за вещичками».
    ===================================================================== */
 
-import { BOARDS, BUFFS, CHARACTERS, LEVELS, levelReward, type BuffId, type Mission } from "./content";
+import { BOARDS, BUFFS, CHARACTERS, levelReward, missionsFor, type BuffId, type Mission } from "./content";
 import type { RunStats } from "./engine";
 
 const KEY = "lyupriki:safari";
@@ -14,7 +14,7 @@ export interface SafariSave {
   best: number;
   bestDistance: number;
   runs: number;
-  /** уровень заданий: 1…LEVELS.length+1 (последний — все задания выполнены) */
+  /** уровень заданий: 1, 2, 3… — без конца, задания на каждом уровне собирает генератор */
   level: number;
   /** выполненные задания текущего уровня */
   done: string[];
@@ -75,11 +75,10 @@ export function writeSafari(s: SafariSave) {
   }
 }
 
-export const currentMissions = (s: SafariSave): Mission[] => LEVELS[s.level - 1] || [];
+export const currentMissions = (s: SafariSave): Mission[] => missionsFor(s.level);
 
-/** значение забега для вида задания */
-const runValue = (m: Mission, r: RunStats) =>
-  ({ distance: r.distance, flips: r.flips, coins: r.coins, combo: r.maxCombo, perfect: r.perfect, air: r.bestAir, score: r.score, rocks: r.rocks })[m.kind];
+/** значение забега для задания (если такой статистики нет — 0) */
+const runValue = (m: Mission, r: RunStats) => Number(r[m.stat] || 0);
 
 /** прогресс задания: сколько из n (для «за всё время» — накоплено, для «за забег» — лучший забег не храним, показываем 0/1) */
 export const missionProgress = (s: SafariSave, m: Mission) => (s.done.includes(m.id) ? m.n : m.scope === "total" ? Math.min(m.n, s.totals[m.id] || 0) : 0);

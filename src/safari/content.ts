@@ -82,36 +82,162 @@ export const BUFFS: Buff[] = [
    По три на уровень. Выполнил все три — новый уровень и награда.
    run — достаточно сделать за один забег; total — копится между забегами. */
 
-export type MissionKind =
-  | "distance" // проехать N метров
-  | "flips" // сделать N сальто
-  | "coins" // собрать N монеток
-  | "combo" // набрать комбо ×N
-  | "perfect" // N идеальных приземлений
-  | "air" // провести в одном прыжке N секунд
-  | "score" // набрать N очков
-  | "rocks"; // перепрыгнуть N камней
+/* ---------- задания ----------
+   Не написаны вручную, а собираются по уровню: на каждом уровне — три задания из пула,
+   с целью, которая растёт с уровнем. Один и тот же уровень всегда даёт одни и те же задания
+   (генератор зависит только от номера уровня), поэтому прогресс не теряется при перезагрузке.
+
+   В пуле три вида заданий:
+   • basic — простые счётчики: метры, монетки, очки, сальто, камни, идеальные приземления;
+   • skill — посложнее: комбо, время в воздухе, путь без падений, двойное/тройное сальто,
+     мёд, сироп, пропасти, бонусы, отскоки, разбитые камни;
+   • combo — связки: сальто после отскока от мёда / от камня, сальто над пропастью,
+     сальто с трамплина, сальто с идеальным приземлением, двойное сальто над пропастью.
+   Каждое задание открывается с какого-то уровня (from) и по ходу становится сложнее:
+   цель = base × (1 + grow × (уровень − from)), с округлением и потолком (cap). */
+
+/** что считается: поля статистики забега (RunStats) */
+export type MissionStat =
+  | "distance"
+  | "coins"
+  | "score"
+  | "flips"
+  | "perfect"
+  | "rocks"
+  | "maxCombo"
+  | "bestAir"
+  | "cleanDist"
+  | "maxFlipsJump"
+  | "honey"
+  | "syrup"
+  | "chasms"
+  | "pickups"
+  | "bounces"
+  | "smashed"
+  | "flipHoney"
+  | "flipRock"
+  | "flipChasm"
+  | "flipRamp"
+  | "perfectFlips"
+  | "maxFlipsChasm";
 
 export interface Mission {
   id: string;
-  kind: MissionKind;
+  stat: MissionStat;
   n: number;
+  /** run — за один забег, total — за всё время */
   scope: "run" | "total";
   text: string;
 }
 
-const m = (kind: MissionKind, n: number, scope: "run" | "total", text: string): Mission => ({ id: `${kind}-${scope}-${n}`, kind, n, scope, text });
+/** склонение: 1 монетка, 2 монетки, 5 монеток */
+const plural = (n: number, one: string, few: string, many: string) => {
+  const a = n % 10;
+  const b = n % 100;
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+};
+const times = (n: number) => (n === 1 ? "" : ` ${n} ${plural(n, "раз", "раза", "раз")}`);
+const fmtN = (n: number) => n.toLocaleString("ru-RU");
+/** «двойное», «тройное»… сальто за один прыжок */
+const multi = (n: number) => ["", "", "двойное", "тройное", "четверное", "пятерное", "шестерное"][n] || `${n}-кратное`;
 
-export const LEVELS: Mission[][] = [
-  [m("distance", 300, "run", "Проехать 300 м за один забег"), m("flips", 1, "run", "Сделать сальто"), m("coins", 30, "total", "Собрать 30 монеток")],
-  [m("distance", 700, "run", "Проехать 700 м за один забег"), m("perfect", 3, "run", "3 идеальных приземления за забег"), m("rocks", 5, "total", "Перепрыгнуть 5 камней")],
-  [m("flips", 5, "run", "5 сальто за один забег"), m("air", 2, "run", "Продержаться в воздухе 2 секунды"), m("coins", 100, "run", "100 монеток за один забег")],
-  [m("combo", 3, "run", "Набрать комбо ×3"), m("distance", 1500, "run", "Проехать 1500 м за один забег"), m("score", 5000, "run", "Набрать 5000 очков")],
-  [m("flips", 40, "total", "Сделать 40 сальто"), m("perfect", 8, "run", "8 идеальных приземлений за забег"), m("rocks", 15, "run", "Перепрыгнуть 15 камней за забег")],
-  [m("combo", 5, "run", "Набрать комбо ×5"), m("air", 3, "run", "Продержаться в воздухе 3 секунды"), m("coins", 1000, "total", "Собрать 1000 монеток")],
-  [m("distance", 3000, "run", "Проехать 3000 м за один забег"), m("score", 20000, "run", "Набрать 20 000 очков"), m("flips", 15, "run", "15 сальто за один забег")],
-  [m("combo", 8, "run", "Набрать комбо ×8"), m("perfect", 20, "run", "20 идеальных приземлений за забег"), m("coins", 300, "run", "300 монеток за один забег")],
+interface MissionDef {
+  stat: MissionStat;
+  scope: "run" | "total";
+  tier: "basic" | "skill" | "combo";
+  /** с какого уровня появляется */
+  from: number;
+  base: number;
+  /** на сколько (доля от base) растёт цель с каждым уровнем */
+  grow: number;
+  cap: number;
+  /** шаг округления цели */
+  round: number;
+  text: (n: number) => string;
+}
+
+const DEFS: MissionDef[] = [
+  // простые счётчики
+  { stat: "distance", scope: "run", tier: "basic", from: 1, base: 300, grow: 0.45, cap: 8000, round: 50, text: (n) => `Проехать ${fmtN(n)} м за один забег` },
+  { stat: "distance", scope: "total", tier: "basic", from: 2, base: 2000, grow: 0.6, cap: 50000, round: 500, text: (n) => `Проехать ${fmtN(n)} м за всё время` },
+  { stat: "coins", scope: "run", tier: "basic", from: 1, base: 30, grow: 0.4, cap: 600, round: 10, text: (n) => `Собрать ${fmtN(n)} ${plural(n, "монетку", "монетки", "монеток")} за забег` },
+  { stat: "coins", scope: "total", tier: "basic", from: 1, base: 60, grow: 0.7, cap: 5000, round: 10, text: (n) => `Собрать ${fmtN(n)} ${plural(n, "монетку", "монетки", "монеток")} за всё время` },
+  { stat: "score", scope: "run", tier: "basic", from: 2, base: 2500, grow: 0.6, cap: 100000, round: 500, text: (n) => `Набрать ${fmtN(n)} очков за забег` },
+  { stat: "flips", scope: "run", tier: "basic", from: 1, base: 1, grow: 0.7, cap: 40, round: 1, text: (n) => (n === 1 ? "Сделать сальто" : `Сделать ${n} сальто за один забег`) },
+  { stat: "flips", scope: "total", tier: "basic", from: 3, base: 20, grow: 0.5, cap: 500, round: 5, text: (n) => `Сделать ${n} сальто за всё время` },
+  { stat: "perfect", scope: "run", tier: "basic", from: 2, base: 2, grow: 0.5, cap: 30, round: 1, text: (n) => `${n} ${plural(n, "идеальное приземление", "идеальных приземления", "идеальных приземлений")} за забег` },
+  { stat: "rocks", scope: "run", tier: "basic", from: 1, base: 4, grow: 0.5, cap: 60, round: 1, text: (n) => `Перепрыгнуть ${n} ${plural(n, "камень", "камня", "камней")} за забег` },
+  // посложнее
+  { stat: "maxCombo", scope: "run", tier: "skill", from: 2, base: 3, grow: 0.22, cap: 12, round: 1, text: (n) => `Набрать комбо ×${n}` },
+  { stat: "bestAir", scope: "run", tier: "skill", from: 2, base: 1.5, grow: 0.1, cap: 3.5, round: 0.5, text: (n) => `Продержаться в воздухе ${String(n).replace(".", ",")} с` },
+  { stat: "cleanDist", scope: "run", tier: "skill", from: 3, base: 400, grow: 0.4, cap: 5000, round: 50, text: (n) => `Проехать ${fmtN(n)} м без единого падения` },
+  { stat: "maxFlipsJump", scope: "run", tier: "skill", from: 3, base: 2, grow: 0.08, cap: 4, round: 1, text: (n) => `Сделать ${multi(n)} сальто за один прыжок` },
+  { stat: "honey", scope: "run", tier: "skill", from: 2, base: 1, grow: 0.35, cap: 10, round: 1, text: (n) => `Отскочить от мёда${times(n)} за забег` },
+  { stat: "honey", scope: "total", tier: "skill", from: 4, base: 6, grow: 0.4, cap: 60, round: 1, text: (n) => `Отскочить от мёда ${n} ${plural(n, "раз", "раза", "раз")} за всё время` },
+  { stat: "syrup", scope: "run", tier: "skill", from: 2, base: 1, grow: 0.35, cap: 10, round: 1, text: (n) => `Прокатиться по сиропу${times(n)} за забег` },
+  { stat: "chasms", scope: "run", tier: "skill", from: 3, base: 1, grow: 0.3, cap: 10, round: 1, text: (n) => `Перепрыгнуть ${n === 1 ? "пропасть" : `${n} ${plural(n, "пропасть", "пропасти", "пропастей")}`} за забег` },
+  { stat: "chasms", scope: "total", tier: "skill", from: 5, base: 6, grow: 0.4, cap: 80, round: 1, text: (n) => `Перепрыгнуть ${n} ${plural(n, "пропасть", "пропасти", "пропастей")} за всё время` },
+  { stat: "pickups", scope: "run", tier: "skill", from: 2, base: 1, grow: 0.35, cap: 8, round: 1, text: (n) => (n === 1 ? "Подобрать магнитик или пёрышко" : `Подобрать ${n} ${plural(n, "бонус", "бонуса", "бонусов")} за забег`) },
+  { stat: "bounces", scope: "run", tier: "skill", from: 2, base: 2, grow: 0.35, cap: 25, round: 1, text: (n) => `Отскочить от камней ${n} ${plural(n, "раз", "раза", "раз")} за забег` },
+  { stat: "smashed", scope: "run", tier: "skill", from: 4, base: 3, grow: 0.3, cap: 25, round: 1, text: (n) => `Разбить ${n} ${plural(n, "камень", "камня", "камней")} в неуязвимости` },
+  // связки
+  { stat: "flipHoney", scope: "run", tier: "combo", from: 3, base: 1, grow: 0.25, cap: 6, round: 1, text: (n) => `Отскочить от мёда и сделать сальто${times(n)}` },
+  { stat: "flipRock", scope: "run", tier: "combo", from: 3, base: 1, grow: 0.25, cap: 8, round: 1, text: (n) => `Отскочить от камня и сделать сальто${times(n)}` },
+  { stat: "flipChasm", scope: "run", tier: "combo", from: 4, base: 1, grow: 0.25, cap: 6, round: 1, text: (n) => `Сделать сальто над пропастью${times(n)}` },
+  { stat: "flipRamp", scope: "run", tier: "combo", from: 2, base: 1, grow: 0.3, cap: 8, round: 1, text: (n) => `Сделать сальто с лепестка-трамплина${times(n)}` },
+  { stat: "perfectFlips", scope: "run", tier: "combo", from: 3, base: 2, grow: 0.35, cap: 20, round: 1, text: (n) => `${n} ${plural(n, "сальто", "сальто", "сальто")} с идеальным приземлением за забег` },
+  { stat: "maxFlipsChasm", scope: "run", tier: "combo", from: 7, base: 2, grow: 0.05, cap: 3, round: 1, text: (n) => `Сделать ${multi(n)} сальто над пропастью` },
 ];
-export const MAX_LEVEL = LEVELS.length + 1;
+
+/** генератор случайных чисел от номера уровня — одни и те же задания для одного уровня */
+function levelRng(level: number) {
+  let a = (level * 2654435761) ^ 0x5bd1e995;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function target(d: MissionDef, level: number) {
+  const raw = d.base * (1 + d.grow * Math.max(0, level - d.from));
+  const n = Math.max(d.base, Math.round(raw / d.round) * d.round);
+  return Math.min(d.cap, Number(n.toFixed(2)));
+}
+
+/** что именно на каком месте: 1-й уровень — три простых, 2-й — простое, посложнее, простое,
+    дальше — простое, посложнее и связка (иногда вместо связки ещё одно «посложнее») */
+function slots(level: number, r: () => number): MissionDef["tier"][] {
+  if (level === 1) return ["basic", "basic", "basic"];
+  if (level === 2) return ["basic", "skill", "basic"];
+  return ["basic", "skill", r() < 0.75 ? "combo" : "skill"];
+}
+
+const cache = new Map<number, Mission[]>();
+/** три задания уровня */
+export function missionsFor(level: number): Mission[] {
+  const hit = cache.get(level);
+  if (hit) return hit;
+  const r = levelRng(level);
+  // задания прошлого уровня — чтобы не повторять те же виды подряд
+  const prev = level > 1 ? missionsFor(level - 1).map((m) => m.stat) : [];
+  const out: Mission[] = [];
+  for (const tier of slots(level, r)) {
+    let pool = DEFS.filter((d) => d.tier === tier && d.from <= level && !out.some((m) => m.stat === d.stat));
+    const fresh = pool.filter((d) => !prev.includes(d.stat));
+    if (fresh.length) pool = fresh;
+    // новые виды (только что открывшиеся) — чаще
+    const weight = (d: MissionDef) => (level - d.from < 2 ? 3 : 1);
+    let k = r() * pool.reduce((sum, d) => sum + weight(d), 0);
+    const d = pool.find((x) => (k -= weight(x)) < 0) || pool[0];
+    const n = target(d, level);
+    out.push({ id: `L${level}-${d.stat}-${d.scope}-${n}`, stat: d.stat, n, scope: d.scope, text: d.text(n) });
+  }
+  cache.set(level, out);
+  return out;
+}
+
 /** награда за переход на уровень (монетки) */
 export const levelReward = (level: number) => 100 * level;
