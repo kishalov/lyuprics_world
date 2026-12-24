@@ -47,7 +47,7 @@ export interface Board {
 }
 
 export const BOARDS: Board[] = [
-  { id: "own", name: "Родная", about: "Своя у каждого героя.", price: 0, pattern: "own", base: "", accent: "" },
+  { id: "own", name: "Родная", about: "Деревянная, с листочками.", price: 0, pattern: "own", base: "", accent: "" },
   { id: "dots", name: "Горошек", about: "Мятная, в белый горошек.", price: 200, pattern: "dots", base: "#9fd9c4", accent: "#fffdf8" },
   { id: "stripes", name: "Полосатая", about: "Жёлтые и голубые полоски наискосок.", price: 250, pattern: "stripes", base: "#f6d55c", accent: "#8cc5dd" },
   { id: "petal", name: "Лепесток", about: "Острая, розовая, с прожилками — как трамплины.", price: 350, pattern: "petal", base: "#f7b6cf", accent: "#e07aa5" },

@@ -745,7 +745,12 @@ function drawRider(ctx: CanvasRenderingContext2D, s: RunState, lift = 0) {
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
   // доска (косметика: выбирается в магазине); упал — доски нет
-  if (!s.knocked) drawBoard(ctx, getBoard(s.board), c.board, s.time);
+  if (!s.knocked) {
+    const b = getBoard(s.board);
+    drawBoard(ctx, b, c.board, s.time);
+    // у нарисованной доски дека выше, чем у плоской: герой встаёт на неё
+    ctx.translate(0, boardDeck(b) + 7);
+  }
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
   // нарисованный герой: кадр стоит ступнями на доске (лёжа — прямо на земле)
@@ -1256,9 +1261,41 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
   } else ctx.roundRect(-26, -7, 52, 8, 4);
 }
 
+/* ---------- нарисованные доски ----------
+   boards/<id доски>.png 192×72 (×3), нос вправо, середина по x. feet — линия подошв в картинке,
+   bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом. */
+const BOARD_ART: Record<string, { feet: number; bottom: number }> = {
+  own: { feet: 22, bottom: 70 },
+};
+const boardImgs: Record<string, HTMLImageElement> = {};
+let boardsLoading = false;
+export function boardArt(b: Board) {
+  if (!boardsLoading && typeof window !== "undefined") {
+    boardsLoading = true;
+    for (const id of Object.keys(BOARD_ART)) {
+      const img = new Image();
+      img.onload = () => (boardImgs[id] = img);
+      img.src = `/game/safari/boards/${id}.png`;
+    }
+  }
+  const img = boardImgs[b.id];
+  return img ? { img, ...BOARD_ART[b.id] } : null;
+}
+/** где подошвы героя относительно точки на земле (y вверх — минус) */
+function boardDeck(b: Board) {
+  const a = boardArt(b);
+  return a ? 1 - (a.bottom - a.feet) / ART_SCALE : -7;
+}
+
 /** доска в своих координатах: середина по x — 0, верх — y −7, низ — y 1.
     own — цвет «родной» доски героя, t — время (для мерцания и переливов) */
 export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, own: string, t: number, outline = 3) {
+  const art = boardArt(b);
+  if (art) {
+    const k = 1 / ART_SCALE;
+    ctx.drawImage(art.img, -art.img.width * k * 0.5, 1 - art.bottom * k, art.img.width * k, art.img.height * k);
+    return;
+  }
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
