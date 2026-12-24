@@ -2462,6 +2462,32 @@ function drawTotemFallback(ctx: CanvasRenderingContext2D, x: number, y: number, 
 /** монетки и бонусы — источники света: рисуются после подкраски вечера и ночи, поэтому всегда яркие,
     и вокруг каждого — мягкий ореол, который ложится на траву и растения. Днём ореол едва заметен
     (просто чтобы лучше было видно), ночью — как фонарики */
+let glowCanvas: HTMLCanvasElement | null = null;
+/** кадр доски без той части, которую закрывает герой (в пикселях картинки, ×3) */
+function glowBoardLayer(s: RunState, art: NonNullable<ReturnType<typeof boardArt>>) {
+  if (s.falling) return null;
+  const p = s.rider;
+  const anim = p.grounded ? "ride" : p.angVel < -2 ? "spin" : "jump";
+  const sprite = heroFrame(s.char.id, s.time, anim);
+  if (!sprite) return null; // герой нарисован кодом — без внутреннего свечения доски, только ореол
+  const W = art.img.width;
+  const H = art.img.height;
+  if (!glowCanvas) glowCanvas = document.createElement("canvas");
+  if (glowCanvas.width !== W || glowCanvas.height !== H) {
+    glowCanvas.width = W;
+    glowCanvas.height = H;
+  }
+  const g = glowCanvas.getContext("2d");
+  if (!g) return null;
+  g.globalCompositeOperation = "source-over";
+  g.clearRect(0, 0, W, H);
+  g.drawImage(art.img, 0, 0);
+  // где стоит кадр героя относительно доски: подошвы на линии feet, середина по x
+  g.globalCompositeOperation = "destination-out";
+  g.drawImage(sprite.img, W / 2 - sprite.img.width / 2, art.feet - sprite.feet);
+  return glowCanvas;
+}
+
 /** светящаяся доска: ореол вокруг, сама доска и её осколки ярче в темноте */
 function drawBoardGlow(ctx: CanvasRenderingContext2D, s: RunState, look: Look, k: number) {
   if (s.knocked) return;
@@ -2485,10 +2511,13 @@ function drawBoardGlow(ctx: CanvasRenderingContext2D, s: RunState, look: Look, k
   halo.addColorStop(1, `rgba(${r}, ${g}, ${bl}, 0)`);
   ctx.fillStyle = halo;
   ctx.fillRect(-R, cy - R, R * 2, R * 2);
-  // сама доска «горит» изнутри
-  ctx.globalAlpha = 0.45 * k;
-  const kk = 1 / ART_SCALE;
-  ctx.drawImage(art.img, -art.img.width * kk * 0.5, 1 + (art.sink ?? 0) - art.bottom * kk, art.img.width * kk, art.img.height * kk);
+  // сама доска «горит» изнутри — но за героем: там, где его кадр перекрывает доску, свечение вырезано
+  const lit = glowBoardLayer(s, art);
+  if (lit) {
+    ctx.globalAlpha = 0.45 * k;
+    const kk = 1 / ART_SCALE;
+    ctx.drawImage(lit, -art.img.width * kk * 0.5, 1 + (art.sink ?? 0) - art.bottom * kk, art.img.width * kk, art.img.height * kk);
+  }
   ctx.restore();
   // осколки шлейфа тоже светятся
   for (const t of look.trail) {
