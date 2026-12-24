@@ -272,6 +272,8 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   const x1 = cam.x + VIEW_W / z + 20;
   const bottom = cam.y + VIEW_H / z + 40;
 
+  // низкая трава, задний ряд — за склоном, торчит из-за кромки
+  drawTufts(ctx, s, look, x0, x1, false);
   // декор — трава, кусты, цветы — тоже ДО склона: корни уходят под землю
   drawDeco(ctx, s, look, x0, x1, dt);
 
@@ -322,6 +324,8 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     ctx.fillStyle = ground.fill;
     ctx.fill();
     drawEdge(ctx, s, ground.edge, x0, x1);
+    // низкая трава, передний ряд — поверх кромки, камней и корней декора: даёт объём
+    drawTufts(ctx, s, look, x0, x1, true);
   } else {
     // травяной склон: сверху светлая трава, вглубь — темнее
     const g = ctx.createLinearGradient(0, cam.y, 0, bottom);
@@ -1712,7 +1716,9 @@ const art: {
   deco: Partial<Record<DecoKind, HTMLImageElement>>;
   /** ряды фона: 0 — дальние горы, 1 — средний ряд, 2 — ближние холмы */
   ridges: (HTMLImageElement | undefined)[];
-} = { deco: {}, ridges: [] };
+  /** низкая трава deco/tuft-1..3.png */
+  tufts: (HTMLImageElement | undefined)[];
+} = { deco: {}, ridges: [], tufts: [] };
 /** нижний цвет нарисованного ряда — им продолжаем ряд вниз, если он приподнялся */
 const ridgeBottoms = new WeakMap<HTMLImageElement, string>();
 function ridgeBottom(img: HTMLImageElement) {
@@ -1749,6 +1755,11 @@ function loadArt() {
     const img = new Image();
     img.onload = () => (art.deco[k] = img);
     img.src = `/game/safari/deco/${k}.png`;
+  }
+  for (let i = 0; i < TUFT_KINDS; i++) {
+    const img = new Image();
+    img.onload = () => (art.tufts[i] = img);
+    img.src = `/game/safari/deco/tuft-${i + 1}.png`;
   }
 }
 
@@ -1996,6 +2007,69 @@ function drawDeco(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: nu
       const f = 1 - (sy + DECO_STRIP / 2) / img.height;
       const dx = st.b * flip * H * Math.pow(Math.max(0, f), 1.7);
       ctx.drawImage(img, 0, sy, img.width, DECO_STRIP, -W / 2 + dx, -H + (sy / ART_SCALE) * scale, W, sh + 0.4);
+    }
+    ctx.restore();
+  }
+}
+
+/* ---------- низкая трава ----------
+   deco/tuft-1..3.png 288×288 (×3), опора — середина нижнего края. Покрывает почти весь склон:
+   густая сетка клеток TUFT.cell, в каждой — пучок с шансом TUFT.chance. Два ряда:
+   задний рисуется до склона (выглядывает из-за кромки), передний — после него, поверх кромки,
+   камней и корней растений, и чуть ниже линии склона — так у земли появляется объём.
+   Пучки низкие (TUFT.scale от высоты картинки) и качаются на ветру без пружинок — их слишком много;
+   там, где проехал герой, трава на миг приминается. */
+const TUFT_KINDS = 3;
+const TUFT = {
+  cell: 13,
+  back: { chance: 0.7, scaleMin: 0.38, scaleMax: 0.54, sink: 1 },
+  front: { chance: 0.55, scaleMin: 0.32, scaleMax: 0.46, sink: 4 },
+  strip: 24, // высота полоски для изгиба, px картинки
+};
+
+function drawTufts(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: number, x1: number, front: boolean) {
+  loadArt();
+  if (!art.tufts.some(Boolean)) return;
+  const T = s.terrain;
+  const p = s.rider;
+  const t = s.time;
+  const cfg = front ? TUFT.front : TUFT.back;
+  const seed = (T.seed % 991) + (front ? 500 : 0);
+  const wind = look.env.wind;
+  const wa = Math.abs(wind);
+  const first = Math.floor((x0 - 30) / TUFT.cell);
+  const last = Math.floor((x1 + 30) / TUFT.cell);
+  for (let n = first; n <= last; n++) {
+    const id = n * 2.414 + seed;
+    if (hash01(id, 1) > cfg.chance) continue;
+    const img = art.tufts[Math.floor(hash01(id, 2) * TUFT_KINDS)];
+    if (!img) continue;
+    const x = n * TUFT.cell + hash01(id, 3) * TUFT.cell;
+    const scale = cfg.scaleMin + hash01(id, 4) * (cfg.scaleMax - cfg.scaleMin);
+    const flip = hash01(id, 5) < 0.5 ? -1 : 1;
+    const W = (img.width / ART_SCALE) * scale;
+    const H = (img.height / ART_SCALE) * scale;
+    if (T.chasmAt(x, W * 0.5 + 4)) continue;
+    if (s.honey.some((h) => x > h.x - W * 0.3 && x < h.x + h.len + W * 0.3)) continue;
+    if (s.ramps.some((rp) => x > rp.x - 6 && x < rp.x + rp.len)) continue;
+    // ветер и порывы; герой рядом приминает траву
+    const phase = hash01(id, 6) * 6.28;
+    const gust = 0.5 + 0.5 * Math.sin(t * 0.9 - x * 0.0035);
+    let b = wind * (0.08 + 0.18 * gust) + (0.03 + 0.05 * wa) * Math.sin(t * (3.2 + 3 * wa) + phase);
+    const near = x - p.x;
+    if (near > -60 && near < 14 && p.grounded) b += 0.55 * (1 - Math.abs(near + 23) / 37) * Math.sign(p.vx || 1);
+    const gy = T.y(x) + cfg.sink + Math.abs(T.slope(x)) * W * 0.3;
+    const rows = Math.ceil(img.height / TUFT.strip);
+    const sh = (TUFT.strip / ART_SCALE) * scale;
+    ctx.save();
+    ctx.translate(x, gy);
+    ctx.scale(flip, 1);
+    for (let i = 0; i < rows; i++) {
+      const sy = i * TUFT.strip;
+      if (sy + TUFT.strip < img.height * 0.3) continue; // верх картинки обычно пустой
+      const f = 1 - (sy + TUFT.strip / 2) / img.height;
+      const dx = b * flip * H * Math.pow(Math.max(0, f), 1.5);
+      ctx.drawImage(img, 0, sy, img.width, TUFT.strip, -W / 2 + dx, -H + (sy / ART_SCALE) * scale, W, sh + 0.4);
     }
     ctx.restore();
   }
