@@ -205,10 +205,25 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   const p = s.rider;
 
   /* дальние ряды гор: рисуются в экранных координатах со своим сдвигом */
-  for (const r of look.ridges) {
+  loadArt();
+  for (const [ri, r] of look.ridges.entries()) {
     const off = cam.x * r.k;
     // лёгкий вертикальный параллакс — от отклонения камеры, в пределах ±40 единиц
     const yOff = Math.max(-40, Math.min(40, ((cam.y - (look.baseY ?? cam.y)) * r.k) / 2));
+    // нарисованный ряд: картинка во весь экран, повторяется по горизонтали; если ряд приподнялся —
+    // снизу продолжаем его нижним цветом
+    const img = art.ridges[ri];
+    if (img) {
+      const w = img.width / ART_SCALE;
+      const h = img.height / ART_SCALE;
+      const y = -yOff;
+      for (let x = -(((off % w) + w) % w); x < VIEW_W; x += w) ctx.drawImage(img, x, y, w + 0.5, h);
+      if (y + h < VIEW_H) {
+        ctx.fillStyle = ridgeBottom(img);
+        ctx.fillRect(0, y + h - 1, VIEW_W, VIEW_H - y - h + 1);
+      }
+      continue;
+    }
     ctx.beginPath();
     ctx.moveTo(0, VIEW_H);
     for (let sx = 0; sx <= VIEW_W + 8; sx += 8) {
@@ -274,12 +289,12 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   }
   ctx.lineTo(x1, bottom);
   ctx.closePath();
-  const art = groundArt(ctx);
-  if (art) {
+  const ground = groundArt(ctx);
+  if (ground) {
     // нарисованная земля: заливка — бесшовной текстурой, по линии склона — изогнутая полоса кромки
-    ctx.fillStyle = art.fill;
+    ctx.fillStyle = ground.fill;
     ctx.fill();
-    drawEdge(ctx, s, art.edge, x0, x1);
+    drawEdge(ctx, s, ground.edge, x0, x1);
   } else {
     // травяной склон: сверху светлая трава, вглубь — темнее
     const g = ctx.createLinearGradient(0, cam.y, 0, bottom);
@@ -1406,7 +1421,29 @@ const EDGE_SLICE = 16; // ширина столбика в px картинки
 
 const DECO_KINDS = ["grass", "grass-2", "bush", "bush-2", "flower", "tulip", "daisy", "lupine", "swirls", "buds"] as const;
 type DecoKind = (typeof DECO_KINDS)[number];
-const art: { grass?: HTMLImageElement; edge?: HTMLImageElement; loading?: boolean; deco: Partial<Record<DecoKind, HTMLImageElement>> } = { deco: {} };
+const art: {
+  grass?: HTMLImageElement;
+  edge?: HTMLImageElement;
+  loading?: boolean;
+  deco: Partial<Record<DecoKind, HTMLImageElement>>;
+  /** ряды фона: 0 — дальние горы, 1 — средний ряд, 2 — ближние холмы */
+  ridges: (HTMLImageElement | undefined)[];
+} = { deco: {}, ridges: [] };
+/** нижний цвет нарисованного ряда — им продолжаем ряд вниз, если он приподнялся */
+const ridgeBottoms = new WeakMap<HTMLImageElement, string>();
+function ridgeBottom(img: HTMLImageElement) {
+  let c = ridgeBottoms.get(img);
+  if (c) return c;
+  const cv = document.createElement("canvas");
+  cv.width = 1;
+  cv.height = 1;
+  const g = cv.getContext("2d")!;
+  g.drawImage(img, img.width / 2, img.height - 2, 1, 1, 0, 0, 1, 1);
+  const d = g.getImageData(0, 0, 1, 1).data;
+  c = `rgb(${d[0]},${d[1]},${d[2]})`;
+  ridgeBottoms.set(img, c);
+  return c;
+}
 const patterns = new WeakMap<CanvasRenderingContext2D, CanvasPattern>();
 
 function loadArt() {
@@ -1419,6 +1456,11 @@ function loadArt() {
   };
   load("/game/safari/grass.png", "grass");
   load("/game/safari/edge.png", "edge");
+  for (let i = 0; i < 3; i++) {
+    const img = new Image();
+    img.onload = () => (art.ridges[i] = img);
+    img.src = `/game/safari/bg/ridge-${i + 1}.png`;
+  }
   for (const k of DECO_KINDS) {
     const img = new Image();
     img.onload = () => (art.deco[k] = img);
