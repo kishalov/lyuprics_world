@@ -458,37 +458,60 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
       ctx.lineTo(x, y);
     }
     ctx.closePath();
-    const hg = ctx.createLinearGradient(0, L - 10, 0, bottom);
-    hg.addColorStop(0, "#ffd36a");
-    hg.addColorStop(0.35, "#f5b73a");
-    hg.addColorStop(1, "#d98a17");
-    ctx.fillStyle = hg;
-    ctx.fill();
-    // пузырьки в толще
-    ctx.fillStyle = "rgba(255, 236, 170, .55)";
-    for (let i = 0; i < h.len / 90; i++) {
-      const bx = h.x + ((i * 97 + 40) % h.len);
-      const depth = s.terrain.y(bx) - L;
-      if (depth < 20) continue;
-      const by = L + depth * (0.35 + ((i * 37) % 50) / 100) - ((s.time * 6 + i * 13) % 12);
-      ctx.beginPath();
-      ctx.arc(bx, by, 3 + (i % 3), 0, Math.PI * 2);
+    const hart = honeyArt(ctx, s.time);
+    if (hart) {
+      // нарисованный мёд: толща — анимированной бесшовной текстурой (пузыри поднимаются и лопаются),
+      // поверх — затемнение в глубину, по волнам — полоса поверхности с контуром
+      ctx.fillStyle = hart.fill;
       ctx.fill();
+      const dg = ctx.createLinearGradient(0, L, 0, bottom);
+      dg.addColorStop(0, "rgba(150, 70, 0, 0)");
+      dg.addColorStop(0.4, "rgba(150, 70, 0, .12)");
+      dg.addColorStop(1, "rgba(120, 50, 0, .45)");
+      ctx.fillStyle = dg;
+      ctx.fill();
+      // полоса поверхности не должна вылезать на траву у берегов — режем по форме озера (чуть выше глади — для контура)
+      ctx.save();
+      ctx.beginPath();
+      surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y - 6) : ctx.moveTo(x, y - 6)));
+      for (let x = end; x >= h.x; x -= 6) ctx.lineTo(x, s.terrain.y(x) + 2);
+      ctx.closePath();
+      ctx.clip();
+      drawHoneySurface(ctx, hart.surface, surf);
+      ctx.restore();
+    } else {
+      const hg = ctx.createLinearGradient(0, L - 10, 0, bottom);
+      hg.addColorStop(0, "#ffd36a");
+      hg.addColorStop(0.35, "#f5b73a");
+      hg.addColorStop(1, "#d98a17");
+      ctx.fillStyle = hg;
+      ctx.fill();
+      // пузырьки в толще
+      ctx.fillStyle = "rgba(255, 236, 170, .55)";
+      for (let i = 0; i < h.len / 90; i++) {
+        const bx = h.x + ((i * 97 + 40) % h.len);
+        const depth = s.terrain.y(bx) - L;
+        if (depth < 20) continue;
+        const by = L + depth * (0.35 + ((i * 37) % 50) / 100) - ((s.time * 6 + i * 13) % 12);
+        ctx.beginPath();
+        ctx.arc(bx, by, 3 + (i % 3), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // светлая полоса под гребнями: на вершинах волн мёд светлее
+      ctx.beginPath();
+      surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y + 5) : ctx.moveTo(x, y + 5)));
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(255, 244, 200, .55)";
+      ctx.stroke();
+      // тёмная кромка по волнам
+      ctx.beginPath();
+      surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
     }
-    // светлая полоса под гребнями: на вершинах волн мёд светлее
-    ctx.beginPath();
-    surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y + 5) : ctx.moveTo(x, y + 5)));
-    ctx.lineWidth = 4;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(255, 244, 200, .55)";
-    ctx.stroke();
-    // тёмная кромка по волнам
-    ctx.beginPath();
-    surf.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
     // блики плывут по гребням
     ctx.lineWidth = 3;
     ctx.strokeStyle = "rgba(255, 252, 235, .9)";
@@ -873,6 +896,51 @@ function heroFrame(id: string, t: number, want: HeroAnim = "ride"): { img: HTMLI
     return name === "ride" ? null : heroFrame(id, t, name === "spin" ? "jump" : "ride");
   }
   return { img: frames[Math.floor(t * a.fps) % frames.length], feet: a.feet, anim: name };
+}
+
+/* ---------- нарисованный мёд ----------
+   honey-1..N.png 384×384 (×3) — бесшовная во все стороны толща, кадры анимации (пузыри поднимаются и лопаются).
+   Текстура привязана к миру: стоит на месте, озеро «заливает» её. honey-surface.png 512×48 —
+   бесшовная по горизонтали полоса поверхности, контур на y ≈ 10; режется на столбики и ложится по волнам. */
+const HONEY_ART = { frames: 11, fps: 8, line: 10 };
+const honeyImgs: { fill: (HTMLImageElement | undefined)[]; surface?: HTMLImageElement; loading?: boolean } = { fill: [] };
+const honeyPatterns = new WeakMap<HTMLImageElement, CanvasPattern>();
+function honeyArt(ctx: CanvasRenderingContext2D, t: number) {
+  if (!honeyImgs.loading && typeof window !== "undefined") {
+    honeyImgs.loading = true;
+    for (let i = 0; i < HONEY_ART.frames; i++) {
+      const img = new Image();
+      img.onload = () => (honeyImgs.fill[i] = img);
+      img.src = `/game/safari/honey-${i + 1}.png`;
+    }
+    const sf = new Image();
+    sf.onload = () => (honeyImgs.surface = sf);
+    sf.src = "/game/safari/honey-surface.png";
+  }
+  if (!honeyImgs.surface || honeyImgs.fill.filter(Boolean).length < HONEY_ART.frames) return null;
+  const img = honeyImgs.fill[Math.floor(t * HONEY_ART.fps) % HONEY_ART.frames]!;
+  let pat = honeyPatterns.get(img);
+  if (!pat) {
+    pat = ctx.createPattern(img, "repeat")!;
+    pat.setTransform(new DOMMatrix().scale(1 / ART_SCALE));
+    honeyPatterns.set(img, pat);
+  }
+  return { fill: pat, surface: honeyImgs.surface };
+}
+function drawHoneySurface(ctx: CanvasRenderingContext2D, img: HTMLImageElement, surf: [number, number][]) {
+  const H = img.height / ART_SCALE;
+  for (let i = 0; i < surf.length - 1; i++) {
+    const [xa, ya] = surf[i];
+    const [xb, yb] = surf[i + 1];
+    const w = xb - xa;
+    if (w <= 0) continue;
+    const u = (((xa * ART_SCALE) % img.width) + img.width) % img.width;
+    const sw = Math.min(w * ART_SCALE, img.width - u);
+    ctx.save();
+    ctx.transform(1, (yb - ya) / w, 0, 1, xa, ya);
+    ctx.drawImage(img, u, 0, sw, img.height, 0, -HONEY_ART.line / ART_SCALE, sw / ART_SCALE + 0.35, H);
+    ctx.restore();
+  }
 }
 
 const SYRUP = "#f27fb2";
