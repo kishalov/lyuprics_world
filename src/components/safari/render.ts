@@ -189,6 +189,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt:
   ctx.restore();
 
   drawRays(ctx, env, s.time, look.cam.x);
+  drawWind(ctx, look, env, dt);
   drawRain(ctx, s, look, env, dt);
 
   // всплывающие надписи — поверх всего и не темнеют ночью
@@ -1574,7 +1575,10 @@ function drawDeco(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: nu
     // ветер: ровное покачивание + порывы, бегущие по склону; герой рядом приминает растение
     const phase = hash01(id, 6) * 6.28;
     const gust = 0.5 + 0.5 * Math.sin(t * 0.9 - x * 0.0035);
-    let target = (0.05 + 0.1 * gust) * (0.6 + 0.4 * Math.sin(t * 2.3 + phase)) + 0.03 * Math.sin(t * 5.1 + phase * 2);
+    // ветер клонит растения в свою сторону, порывы раскачивают; в штиль — лишь чуть-чуть колышутся
+    const wind = look.env.wind;
+    const wa = Math.abs(wind);
+    let target = wind * (0.06 + 0.16 * gust) * (0.65 + 0.35 * Math.sin(t * (1.6 + 1.6 * wa) + phase)) + (0.015 + 0.03 * wa) * Math.sin(t * (3.5 + 3 * wa) + phase * 2);
     const near = Math.abs(x - p.x);
     if (near < 50 && p.y > T.y(x) - H * 0.8) target += 0.45 * (1 - near / 50) * Math.sign(p.vx || 1);
     target *= mix.bend;
@@ -1610,6 +1614,8 @@ function drawDeco(ctx: CanvasRenderingContext2D, s: RunState, look: Look, x0: nu
 export const DAY_LENGTH = 210;
 /** погода: как часто бросаем жребий и с каким шансом начинается дождь */
 const WEATHER = { checkMin: 20, checkMax: 55, rainChance: 0.35, rainMin: 25, rainMax: 70 };
+/** ветер: как часто меняется (с), шанс штиля, как быстро доходит до новой силы, сколько завитков в секунду при сильном ветре */
+const WIND = { changeMin: 15, changeMax: 40, calmChance: 0.2, ease: 0.35, gustsPerSec: 4.5 };
 
 export interface EnvState {
   /** время суток в начале забега: 0 — рассвет, 0.3 — день, 0.56 — закат, 0.75 — ночь */
@@ -1622,6 +1628,11 @@ export interface EnvState {
   drops: { x: number; y: number; len: number; spd: number }[];
   splashes: { x: number; y: number; t: number }[];
   lastCamX: number | null;
+  /** ветер: −1 — сильно влево, 0 — штиль, 1 — сильно вправо; плавно идёт к wind target */
+  wind: number;
+  windTarget: number;
+  nextWind: number;
+  gusts: Gust[];
 }
 
 function newEnv(r: () => number): EnvState {
@@ -1636,6 +1647,10 @@ function newEnv(r: () => number): EnvState {
     drops: [],
     splashes: [],
     lastCamX: null,
+    wind: 0.35,
+    windTarget: 0.35,
+    nextWind: 10 + r() * 15,
+    gusts: [],
   };
 }
 
@@ -1669,6 +1684,19 @@ const mixRgb = (a: string, b: string, k: number) => {
 };
 const smooth = (k: number) => k * k * (3 - 2 * k);
 
+/** завиток ветра: летит по ветру, покачиваясь, и посередине пути закручивается петлёй */
+interface Gust {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  curlAt: number;
+  turn: number;
+  trail: [number, number][];
+}
+
 interface Env {
   phase: number;
   sky: [string, string, string];
@@ -1679,9 +1707,10 @@ interface Env {
   sun: { x: number; y: number; vis: number; low: number; color: string };
   moon: { x: number; y: number; vis: number };
   rain: number;
+  wind: number;
 }
 
-const devPhase = () => (typeof window !== "undefined" ? (window as unknown as { __safariEnv?: { phase?: number; rain?: number } }).__safariEnv : undefined);
+const devPhase = () => (typeof window !== "undefined" ? (window as unknown as { __safariEnv?: { phase?: number; rain?: number; wind?: number } }).__safariEnv : undefined);
 
 function updateEnv(look: Look, s: RunState, dt: number): Env {
   const e = look.env;
@@ -1702,6 +1731,17 @@ function updateEnv(look: Look, s: RunState, dt: number): Env {
   e.rain += Math.sign(target - e.rain) * Math.min(Math.abs(target - e.rain), dt * 0.12);
   if (dev?.rain !== undefined) e.rain = dev.rain;
   const rain = e.rain;
+
+  // ветер, как в «Террарии»: время от времени выбирает новое направление и силу и плавно к ним идёт;
+  // в дождь — обычно сильнее
+  if (s.time >= e.nextWind) {
+    e.nextWind = s.time + WIND.changeMin + Math.random() * (WIND.changeMax - WIND.changeMin);
+    const calm = Math.random() < WIND.calmChance;
+    const force = calm ? Math.random() * 0.15 : 0.25 + Math.random() * 0.75;
+    e.windTarget = (Math.random() < 0.5 ? -1 : 1) * Math.min(1, force + rain * 0.25);
+  }
+  e.wind += (e.windTarget - e.wind) * Math.min(1, dt * WIND.ease);
+  if (dev?.wind !== undefined) e.wind = dev.wind;
 
   // цвета суток — между двумя ближайшими ключами
   let i = 0;
@@ -1734,7 +1774,7 @@ function updateEnv(look: Look, s: RunState, dt: number): Env {
   const mu = (((phase - 0.6) % 1) + 1) % 1 / 0.42;
   const moonUp = mu > 0 && mu < 1 ? Math.sin(Math.PI * mu) : 0;
   const moon = { x: VIEW_W * (0.15 + 0.7 * mu), y: 430 - moonUp * 330, vis: Math.min(1, moonUp * 3) * (1 - rain * 0.8) };
-  return { phase, sky: skyR, tint, tintA, night, sun, moon, rain };
+  return { phase, sky: skyR, tint, tintA, night, sun, moon, rain, wind: e.wind };
 }
 
 /** небо: градиент по времени суток, звёзды, солнце или луна */
@@ -1917,17 +1957,18 @@ function drawRain(ctx: CanvasRenderingContext2D, s: RunState, look: Look, env: E
   ctx.lineCap = "round";
   ctx.lineWidth = 1.6;
   ctx.strokeStyle = env.night > 0.5 ? "rgba(190, 200, 240, .45)" : "rgba(235, 240, 255, .6)";
-  const slant = 0.22;
+  // струйки наклонены по ветру: ветер вправо — капли летят вправо
+  const slant = env.wind * 0.55;
   ctx.beginPath();
   for (const d of e.drops) {
     d.y += d.spd * dt;
-    d.x -= d.spd * slant * dt + camDX * 0.6;
-    if (d.y > VIEW_H + 20 || d.x < -40) {
+    d.x += d.spd * slant * dt - camDX * 0.6;
+    if (d.y > VIEW_H + 20 || d.x < -300 || d.x > VIEW_W + 300) {
       d.y = -20 - Math.random() * 60;
-      d.x = Math.random() * (VIEW_W + 300);
+      d.x = Math.random() * (VIEW_W + 600) - 300;
     }
     ctx.moveTo(d.x, d.y);
-    ctx.lineTo(d.x + d.len * slant, d.y - d.len);
+    ctx.lineTo(d.x - d.len * slant, d.y - d.len);
   }
   ctx.stroke();
 
@@ -1985,5 +2026,80 @@ export function carryEnv(from: Look, fromTime: number, to: Look) {
   b.rainEnd = Math.max(0, a.rainEnd - fromTime);
   b.nextCheck = Math.max(5, a.nextCheck - fromTime);
   b.drops = a.drops;
+  b.wind = a.wind;
+  b.windTarget = a.windTarget;
+  b.nextWind = Math.max(5, a.nextWind - fromTime);
+}
+
+/* ---------- ветер: завивающиеся линии ----------
+   Тонкие белые штрихи летят по ветру, слегка покачиваясь, и посередине пути закручиваются петлёй —
+   как завитки ветра в «Террарии». Чем сильнее ветер, тем их больше и тем они быстрее; в штиль их нет. */
+function drawWind(ctx: CanvasRenderingContext2D, look: Look, env: Env, dt: number) {
+  const e = look.env;
+  const wa = Math.abs(env.wind);
+  const dir = Math.sign(env.wind) || 1;
+  // новые завитки появляются у наветренного края экрана и по всей высоте неба и склона
+  const rate = WIND.gustsPerSec * Math.max(0, wa - 0.12) * dt;
+  if (Math.random() < rate && dt > 0) {
+    const sp = 260 + 320 * wa;
+    e.gusts.push({
+      x: -60 + Math.random() * (VIEW_W + 120),
+      y: 40 + Math.random() * (VIEW_H - 140),
+      vx: dir * sp,
+      vy: (Math.random() - 0.5) * 40,
+      age: 0,
+      life: 1.4 + Math.random() * 1.2,
+      curlAt: 0.35 + Math.random() * 0.3,
+      turn: (Math.random() < 0.5 ? -1 : 1) * (9 + Math.random() * 5),
+      trail: [],
+    });
+  }
+  if (!e.gusts.length) return;
+  // камера едет — завитки, как и капли, «сносит» назад (lastCamX обновит дождь, он рисуется после)
+  const camDX = e.lastCamX === null ? 0 : (look.cam.x - e.lastCamX) * look.cam.zoom;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const g of e.gusts) {
+    if (dt > 0) {
+      g.age += dt;
+      const u = g.age / g.life;
+      // посередине пути — петля: скорость поворачивается на полный круг
+      const curl = u > g.curlAt && u < g.curlAt + 0.22 ? g.turn : 0;
+      const wobble = Math.sin(g.age * 7) * 0.6;
+      const ang = (curl + wobble) * dt;
+      const c = Math.cos(ang);
+      const sn = Math.sin(ang);
+      const vx = g.vx * c - g.vy * sn;
+      const vy = g.vx * sn + g.vy * c;
+      g.vx = vx;
+      g.vy = vy;
+      // после петли снова выравниваемся по ветру
+      if (!curl) {
+        g.vx += (dir * Math.hypot(vx, vy) - g.vx) * Math.min(1, dt * 2);
+        g.vy *= 1 - Math.min(1, dt * 2);
+      }
+      g.x += g.vx * dt - camDX * 0.7;
+      g.y += g.vy * dt;
+      for (const pt of g.trail) pt[0] -= camDX * 0.7;
+      g.trail.push([g.x, g.y]);
+      if (g.trail.length > 28) g.trail.shift();
+    }
+    // хвост: тонкий, тает к концу и в начале и в конце жизни
+    const u = g.age / g.life;
+    const a = Math.min(1, u * 5, (1 - u) * 4) * (0.6 + 0.35 * wa);
+    const tr = g.trail;
+    for (let i = 1; i < tr.length; i++) {
+      ctx.globalAlpha = a * (i / tr.length);
+      ctx.lineWidth = 1.5 + 2 * (i / tr.length);
+      ctx.strokeStyle = env.night > 0.5 ? "#c9d2f5" : "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(tr[i - 1][0], tr[i - 1][1]);
+      ctx.lineTo(tr[i][0], tr[i][1]);
+      ctx.stroke();
+    }
+  }
+  e.gusts = e.gusts.filter((g) => g.age < g.life);
+  ctx.restore();
 }
 
