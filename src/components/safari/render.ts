@@ -889,40 +889,117 @@ function drawSyrup(ctx: CanvasRenderingContext2D, s: RunState, sx: number, len: 
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  // сироп на земле: толще у места падения, к концу сходит на нет
-  const th = (x: number) => {
-    const u = (x - sx) / len;
-    return 2 + 6 * Math.pow(Math.max(0, 1 - u), 0.7) + 0.8 * Math.sin(x / 17 - t * 4);
-  };
-  ctx.beginPath();
-  ctx.moveTo(sx - 14, T.y(sx - 14) + 1);
-  for (let x = sx - 10; x <= sx + len; x += 5) ctx.lineTo(x, T.y(x) - th(x));
+  // Струйка и лужа — одна фигура с одним контуром: струйка сходит из-под облачка, тонеет,
+  // у земли плавно расширяется «колоколом» и растекается лужей — немного назад и далеко вниз по склону.
+  const top = cy + 12; // начало прячется под облачком
+  const BACK = 22; // насколько лужа растекается назад от места падения
   const tipX = sx + len;
-  ctx.quadraticCurveTo(tipX + 10, T.y(tipX + 6) - 1, tipX + 4, T.y(tipX + 4) + 2);
-  for (let x = sx + len; x >= sx - 14; x -= 10) ctx.lineTo(x, T.y(x) + 2);
-  ctx.closePath();
+  // толщина лужи: у места падения толще, вперёд по склону сходит на нет, назад — короткий скруглённый край
+  const th = (x: number) => {
+    if (x < cx) {
+      const v = (cx - x) / BACK;
+      return 6.5 * Math.sqrt(Math.max(0, 1 - v * v));
+    }
+    const u = (x - cx) / (tipX - cx);
+    return 2 + 4.5 * Math.pow(Math.max(0, 1 - u), 0.7) + 0.7 * Math.sin(x / 17 - t * 4) * (1 - u);
+  };
+  const yb = T.y(cx) - th(cx); // где струйка встречает поверхность лужи
+  const FLARE = 18; // высота «колокола»
+  const sxc = (y: number) => {
+    // колышется, но у лужи успокаивается, чтобы стыка не было видно
+    const calm = Math.min(1, Math.max(0, (yb - y) / 40));
+    return cx + Math.sin(y / 23 + t * 5) * 1.6 * calm;
+  };
+  const shw = (y: number) => {
+    const v = Math.min(1, Math.max(0, (y - top) / (yb - top)));
+    // у облачка шире (стекает с него), дальше тоньше; по струйке бегут утолщения — капли внутри
+    let w = 2.3 + 1.8 * Math.pow(1 - v, 2) + 0.55 * Math.sin(y / 11 - t * 22) * (1 - Math.max(0, (y - (yb - FLARE)) / FLARE));
+    const f = Math.min(1, Math.max(0, (y - (yb - FLARE)) / FLARE));
+    w += 11 * f * f * f; // плавный колокол к луже
+    return w;
+  };
+  const body = () => {
+    ctx.beginPath();
+    // левая сторона струйки сверху вниз
+    for (let y = top; y < yb; y += 3) ctx.lineTo(sxc(y) - shw(y), y);
+    const jl = cx - shw(yb);
+    const jr = cx + shw(yb);
+    ctx.lineTo(jl, T.y(jl) - th(jl));
+    // поверхность лужи назад, к скруглённому заднему краю
+    for (let x = jl - 3; x > cx - BACK; x -= 3) ctx.lineTo(x, T.y(x) - th(x));
+    ctx.quadraticCurveTo(cx - BACK - 3, T.y(cx - BACK), cx - BACK, T.y(cx - BACK) + 2);
+    // дно лужи по земле — до кончика
+    for (let x = cx - BACK; x <= tipX; x += 10) ctx.lineTo(x, T.y(x) + 2);
+    // скруглённый кончик
+    ctx.quadraticCurveTo(tipX + 10, T.y(tipX + 6) - 1, tipX, T.y(tipX) - th(tipX));
+    // поверхность лужи обратно к струйке
+    for (let x = tipX - 4; x > jr; x -= 4) ctx.lineTo(x, T.y(x) - th(x));
+    ctx.lineTo(jr, T.y(jr) - th(jr));
+    // правая сторона струйки снизу вверх
+    for (let y = yb - 1; y >= top; y -= 3) ctx.lineTo(sxc(y) + shw(y), y);
+    ctx.closePath();
+  };
+  body();
   ctx.fillStyle = SYRUP;
   ctx.fill();
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  // светлые блики бегут по течению
+
+  // глянец: светлая полоска вдоль струйки и капли, бегущие вниз
+  ctx.save();
+  body();
+  ctx.clip();
   ctx.strokeStyle = SYRUP_LIGHT;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let y = top; y < yb - FLARE * 0.6; y += 4) {
+    const x = sxc(y) - shw(y) * 0.35;
+    if (y === top) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = SYRUP_LIGHT;
+  const fall = yb - top;
+  for (let i = 0; i < 4; i++) {
+    const y = top + ((t * 300 + i * (fall / 4)) % fall);
+    if (y > yb - FLARE) continue;
+    ctx.beginPath();
+    ctx.ellipse(sxc(y) + 0.4, y, 1.1, 3.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // блики бегут по луже вниз по течению
+  ctx.strokeStyle = SYRUP_LIGHT;
+  ctx.lineWidth = 2;
   for (let i = 0; i < Math.ceil(len / 90); i++) {
-    const bx = sx + ((i * 90 + t * 70) % len);
-    const u = (bx - sx) / len;
+    const bx = cx + 14 + ((i * 90 + t * 70) % Math.max(1, len - 14));
+    const u = (bx - cx) / (tipX - cx);
     if (u > 0.85) continue;
+    ctx.globalAlpha = 1 - u;
     ctx.beginPath();
     for (let k = 0; k <= 4; k++) {
       const x = bx + k * 5;
-      const y = T.y(x) - th(x) + 2.5;
+      const y = T.y(x) - th(x) + 2.2;
       if (k) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
     }
     ctx.stroke();
   }
-  // капля на конце потихоньку ползёт вперёд и пропадает: сироп течёт
+  ctx.globalAlpha = 1;
+  // круги на луже там, где падает струйка
+  ctx.strokeStyle = SYRUP_LIGHT;
+  ctx.lineWidth = 1.3;
+  for (let i = 0; i < 2; i++) {
+    const k = (t * 1.4 + i / 2) % 1;
+    ctx.globalAlpha = 1 - k;
+    ctx.beginPath();
+    ctx.ellipse(cx, yb + 2, 8 + k * 16, 1.5 + k * 1.5, Math.atan(T.slope(cx)), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // капелька на кончике потихоньку ползёт вперёд и пропадает: сироп течёт
   const crawl = (t * 0.6) % 1;
   const dx = tipX + 6 + crawl * 26;
   ctx.globalAlpha = 1 - crawl;
@@ -930,42 +1007,6 @@ function drawSyrup(ctx: CanvasRenderingContext2D, s: RunState, sx: number, len: 
   ctx.ellipse(dx, T.y(dx) - 2, 4, 2.5, Math.atan(T.slope(dx)), 0, Math.PI * 2);
   ctx.fillStyle = SYRUP;
   ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // струйка: чуть колышется, внутри бегут капли
-  const top = cy + 16;
-  ctx.beginPath();
-  for (let y = top; y <= gy; y += 6) {
-    const x = cx + Math.sin(y / 23 + t * 5) * 1.6;
-    if (y === top) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = SYRUP;
-  ctx.stroke();
-  ctx.fillStyle = SYRUP_LIGHT;
-  for (let i = 0; i < 5; i++) {
-    const y = top + ((t * 320 + i * ((gy - top) / 5)) % (gy - top));
-    ctx.beginPath();
-    ctx.ellipse(cx + Math.sin(y / 23 + t * 5) * 1.6, y, 1.4, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // всплеск там, где струйка падает на землю
-  ctx.fillStyle = SYRUP;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i++) {
-    const k = (t * 2.2 + i / 3) % 1;
-    const a = -Math.PI / 2 + (i - 1) * 0.9;
-    const r = 6 + k * 16;
-    ctx.globalAlpha = 1 - k;
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * r, gy - 6 + Math.sin(a) * r + k * k * 14, 2.4, 0, Math.PI * 2);
-    ctx.fill();
-  }
   ctx.globalAlpha = 1;
 
   // облачко: пухлое, снизу порозовевшее от сиропа
