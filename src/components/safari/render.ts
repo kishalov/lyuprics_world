@@ -533,8 +533,8 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
 
   // монетки и бонусы рисуются позже, поверх подкраски вечера и ночи, — они светятся (drawLitItems)
 
-  // травинки и пыльца из-под доски
-  if (p.grounded && s.rider.speed > 0 && Math.random() < 0.7)
+  // из-под доски на мёде и сиропе летят капли (на траве — только шлейф самой доски)
+  if (p.grounded && s.rider.speed > 0 && (honeyAt(s, p.x) || syrupAt(s, p.x)) && Math.random() < 0.7)
     look.dust.push({ x: p.x - 10, y: p.y - 2, vx: -40 - Math.random() * 60, vy: -40 - Math.random() * 60, t: 0 });
   // на мёде из-под доски летят медовые капли
   ctx.fillStyle = !p.grounded ? "#d9efb8" : honeyAt(s, p.x) ? "#f2b33d" : syrupAt(s, p.x) ? "#f58fbf" : "#d9efb8";
@@ -1272,11 +1272,13 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
    bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом.
    Анимированная доска: boards/<id>-1..N.png (frames: N, fps), кадры идут туда-обратно (1-2-3-4-3-2…),
    чтобы последний кадр не перескакивал на первый. */
-const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number }> = {
+/** glow — доска светится: в темноте она источник света (свечение вокруг, сама и её осколки не темнеют) */
+const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; frames?: number; fps?: number; glow?: [number, number, number][] }> = {
   // sink — на сколько px мира доска утоплена в траву
   own: { feet: 46, bottom: 70, sink: 5 },
   mushroom: { feet: 46, bottom: 70, sink: 5 },
-  prism: { feet: 44, bottom: 68, sink: 5, frames: 4, fps: 5 },
+  // цвет свечения по кадрам: от розового к сиреневому
+  prism: { feet: 44, bottom: 68, sink: 5, frames: 4, fps: 5, glow: [[255, 120, 200], [240, 120, 230], [200, 130, 255], [160, 140, 255]] },
 };
 const boardImgs: Record<string, HTMLImageElement[]> = {};
 let boardsLoading = false;
@@ -1303,7 +1305,7 @@ export function boardArt(b: Board, t = 0) {
     const k = Math.floor(Math.max(0, t) * (a.fps ?? 6)) % cyc;
     f = k < n ? k : cyc - k;
   }
-  return { img: imgs[f] ?? imgs[0], ...a };
+  return { img: imgs[f] ?? imgs[0], frame: f, ...a };
 }
 export function boardAnimated(b: Board) {
   return (BOARD_ART[b.id]?.frames ?? 1) > 1;
@@ -2460,6 +2462,47 @@ function drawTotemFallback(ctx: CanvasRenderingContext2D, x: number, y: number, 
 /** монетки и бонусы — источники света: рисуются после подкраски вечера и ночи, поэтому всегда яркие,
     и вокруг каждого — мягкий ореол, который ложится на траву и растения. Днём ореол едва заметен
     (просто чтобы лучше было видно), ночью — как фонарики */
+/** светящаяся доска: ореол вокруг, сама доска и её осколки ярче в темноте */
+function drawBoardGlow(ctx: CanvasRenderingContext2D, s: RunState, look: Look, k: number) {
+  if (s.knocked) return;
+  const b = getBoard(s.board);
+  const art = boardArt(b, s.time);
+  if (!art?.glow) return;
+  const p = s.rider;
+  const [r, g, bl] = art.glow[art.frame] ?? art.glow[0];
+  const pulse = 0.9 + 0.1 * Math.sin(s.time * 3);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  // ореол: подсвечивает героя снизу и траву вокруг
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.angle);
+  const cy = 1 + (art.sink ?? 0) - (art.bottom - 36) / ART_SCALE;
+  const R = 120 * pulse;
+  const halo = ctx.createRadialGradient(0, cy, 6, 0, cy, R);
+  halo.addColorStop(0, `rgba(${r}, ${g}, ${bl}, ${0.55 * k})`);
+  halo.addColorStop(0.35, `rgba(${r}, ${g}, ${bl}, ${0.2 * k})`);
+  halo.addColorStop(1, `rgba(${r}, ${g}, ${bl}, 0)`);
+  ctx.fillStyle = halo;
+  ctx.fillRect(-R, cy - R, R * 2, R * 2);
+  // сама доска «горит» изнутри
+  ctx.globalAlpha = 0.45 * k;
+  const kk = 1 / ART_SCALE;
+  ctx.drawImage(art.img, -art.img.width * kk * 0.5, 1 + (art.sink ?? 0) - art.bottom * kk, art.img.width * kk, art.img.height * kk);
+  ctx.restore();
+  // осколки шлейфа тоже светятся
+  for (const t of look.trail) {
+    const fade = Math.max(0, Math.min(1, (t.life - t.t) / 0.35));
+    const R2 = 26 * t.k;
+    const gg = ctx.createRadialGradient(t.x, t.y, 1, t.x, t.y, R2);
+    gg.addColorStop(0, `rgba(${r}, ${g}, ${bl}, ${0.6 * k * fade})`);
+    gg.addColorStop(1, `rgba(${r}, ${g}, ${bl}, 0)`);
+    ctx.fillStyle = gg;
+    ctx.fillRect(t.x - R2, t.y - R2, R2 * 2, R2 * 2);
+  }
+  ctx.restore();
+}
+
 function drawLitItems(ctx: CanvasRenderingContext2D, s: RunState, look: Look, env: Env) {
   const z = look.cam.zoom;
   const x0 = look.cam.x - 40;
@@ -2487,6 +2530,7 @@ function drawLitItems(ctx: CanvasRenderingContext2D, s: RunState, look: Look, en
     ctx.fillRect(b.x - R, b.y - R, R * 2, R * 2);
   }
   ctx.restore();
+  drawBoardGlow(ctx, s, look, k);
   // монетки (сплющиваются — будто крутятся)
   const spinK = Math.abs(Math.sin(s.time * 4));
   const coinImg = itemArt("coin");

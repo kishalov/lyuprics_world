@@ -216,3 +216,33 @@ html.safari-locked, html.safari-locked body { overflow: hidden; overscroll-behav
 .safari-toast .bar > i { display: block; height: 100%; background: #4f8fc0; border-radius: 999px; transition: width .25s ease; }
 @keyframes safari-toast-in { 0% { opacity: 0; transform: translateY(10px); } 10%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @container (max-width: 480px) { .safari-toast .count { font-size: 11px; min-width: 24px; } }
+
+/* легендарная доска: переливающаяся рамка и метка */
+.safari-boards li.legendary {
+  border-color: transparent;
+  background:
+    linear-gradient(#fffaf3, #fffaf3) padding-box,
+    linear-gradient(120deg, #ff8fd0, #c69bff, #8fb6ff, #ff8fd0) border-box;
+  background-size: 100% 100%, 300% 100%;
+  animation: safari-legend 4s linear infinite;
+  box-shadow: 0 0 14px rgba(214, 140, 255, .45);
+}
+.safari-boards li.legendary.picked {
+  background:
+    linear-gradient(#fdf0ff, #fdf0ff) padding-box,
+    linear-gradient(120deg, #ff8fd0, #c69bff, #8fb6ff, #ff8fd0) border-box;
+  background-size: 100% 100%, 300% 100%;
+}
+@keyframes safari-legend { to { background-position: 0 0, 300% 0; } }
+.safari-legend {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: .68em;
+  vertical-align: middle;
+  color: #fff;
+  background: linear-gradient(120deg, #f06bb8, #a37bff);
+}
+@media (prefers-reduced-motion: reduce) { .safari-boards li.legendary { animation: none; } }

@@ -44,6 +44,8 @@ export interface Board {
   /** основной цвет и цвет узора */
   base: string;
   accent: string;
+  /** легендарная: светится в темноте, в магазине — особая карточка */
+  legendary?: boolean;
 }
 
 export const BOARDS: Board[] = [
@@ -57,9 +59,9 @@ export const BOARDS: Board[] = [
   { id: "syrup", name: "Сиропная", about: "Облачно-белая, с розовыми подтёками.", price: 500, pattern: "syrup", base: "#fff1f6", accent: "#f27fb2" },
   { id: "mushroom", name: "Грибной глайдер", about: "Четыре мухомора — и за ними катятся грибочки.", price: 600, pattern: "mushroom", base: "#e0504f", accent: "#ffd6c8" },
   { id: "stars", name: "Звёздная ночь", about: "Тёмно-синяя, звёздочки мерцают.", price: 700, pattern: "stars", base: "#2f3a6b", accent: "#ffe9a0" },
-  { id: "prism", name: "Призма", about: "Кристалл переливается из розового в сиреневый, за ним мерцают осколки.", price: 800, pattern: "prism", base: "#e48ad6", accent: "#b9a0ff" },
   { id: "rainbow", name: "Радуга", about: "Цвета медленно переливаются.", price: 900, pattern: "rainbow", base: "#ffffff", accent: "#ffffff" },
   { id: "gold", name: "Золотая", about: "Для самых богатых искателей. Блестит.", price: 1500, pattern: "gold", base: "#f2c84b", accent: "#fff6c4" },
+  { id: "prism", name: "Призма", about: "Живой кристалл: переливается, светится в темноте и рассыпает мерцающие осколки.", price: 3000, pattern: "prism", base: "#e48ad6", accent: "#b9a0ff", legendary: true },
 ];
 export const getBoard = (id: string) => BOARDS.find((b) => b.id === id) || BOARDS[0];
 
