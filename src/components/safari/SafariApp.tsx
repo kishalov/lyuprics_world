@@ -14,7 +14,7 @@ import { BOARDS, BUFFS, CHARACTERS, getCharacter, type Board, type BuffId, type 
 import { AVALANCHE, DT, PHYS, PICKUP, honeyAt, kmh, newRun, step, syrupAt, type Input, type RunState } from "@/safari/engine";
 import { EMPTY_SAFARI, applyRun, currentMissions, loadSafari, missionProgress, writeSafari, type RunResult, type SafariSave } from "@/safari/save";
 import { SafariAudio } from "./audio";
-import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, carryEnv, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
+import { VIEW_H, VIEW_W, addDebris, addPopup, addSplash, carryEnv, boardArt, draw, drawBoard, rainLevel, moveCamera, newLook, setHandFont, type Look } from "./render";
 
 /** экраны меню: главное (задания и старт) и магазин с тремя вкладками */
 type View = "main" | "shop";
@@ -987,6 +987,16 @@ function BoardPreview({ board, own }: { board: Board; own: string }) {
     const paint = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, 180, 56);
+      const art = boardArt(board);
+      if (art) {
+        // нарисованная доска — целиком в карточку
+        const h = 54;
+        const w = (art.img.width / art.img.height) * h;
+        ctx.translate(90, 28);
+        ctx.rotate(-0.06);
+        ctx.drawImage(art.img, -w / 2, -h / 2, w, h);
+        return;
+      }
       ctx.translate(90, 34);
       ctx.scale(2.7, 2.7);
       ctx.rotate(-0.08);
@@ -994,7 +1004,12 @@ function BoardPreview({ board, own }: { board: Board; own: string }) {
       if (live) raf = requestAnimationFrame(paint);
     };
     paint();
-    return () => cancelAnimationFrame(raf);
+    // картинка доски могла ещё грузиться — перерисуем, когда придёт
+    const late = window.setTimeout(paint, 600);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(late);
+    };
   }, [board, own]);
   return <canvas ref={ref} className="safari-board-pic" style={{ width: 180, height: 56 }} aria-hidden="true" />;
 }
