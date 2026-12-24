@@ -56,6 +56,11 @@ export interface Look {
   drops: { x: number; y: number; vx: number; vy: number; r: number; t: number }[];
   /** когда доска последний раз пустила волну на ходу */
   wakeT: number;
+  /** пружинящие лепестки: x трамплина → когда и как сильно его толкнули */
+  springs: Map<number, { t0: number; amp: number }>;
+  /** на каком трамплине герой стоял в прошлом кадре и был ли на земле */
+  onRamp?: number;
+  wasGrounded?: boolean;
   /** изгиб растений на ветру (пружинка у каждого): номер клетки → наклон и скорость */
   deco: Map<number, { b: number; v: number }>;
   /** время суток и погода */
@@ -92,6 +97,7 @@ export function newLook(seed: number): Look {
     ripples: [],
     drops: [],
     wakeT: 0,
+    springs: new Map(),
     deco: new Map(),
     env: newEnv(r),
     ridges: [ridge(0.06, "#b9a7d6", 250, 90, true), ridge(0.16, "#9d8ac4", 320, 60), ridge(0.3, "#8fb07a", 395, 38)],
@@ -361,13 +367,16 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     drawChasm(ctx, s, c.x, c.w, bottom);
   }
 
+  // лепесток пружинит: прогибается, когда герой на него приземляется или отталкивается от него
+  updateSprings(look, s);
+
   // трамплины-лепестки: огромный лепесток лежит на склоне, кончик приподнят
   for (const rp of s.ramps) {
     const end = rp.x + rp.len;
     if (end < x0 - 20 || rp.x > x1 + 20) continue;
     const pimg = petalArt();
     if (pimg) {
-      drawPetalArt(ctx, s, pimg, rp);
+      drawPetalArt(ctx, s, pimg, rp, springAt(look, s, rp.x));
       continue;
     }
     const tipY = groundY(s, end);
@@ -616,7 +625,7 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     }
     ctx.restore();
   }
-  drawRider(ctx, s);
+  drawRider(ctx, s, springLift(look, s));
   ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
 
@@ -700,11 +709,11 @@ function drawAvalanche(ctx: CanvasRenderingContext2D, s: RunState, x0: number) {
 }
 
 /** временный герой: доска и фигурка цвета персонажа */
-function drawRider(ctx: CanvasRenderingContext2D, s: RunState) {
+function drawRider(ctx: CanvasRenderingContext2D, s: RunState, lift = 0) {
   const p = s.rider;
   const c = s.char;
   ctx.save();
-  ctx.translate(p.x, p.y);
+  ctx.translate(p.x, p.y + lift);
   // падает в пропасть — уменьшается, будто улетает в глубину
   if (s.falling) {
     const d = p.y - s.terrain.y(s.falling.x + s.falling.w);
@@ -1526,7 +1535,46 @@ function drawRockArt(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: nu
   ctx.restore();
 }
 
-function drawPetalArt(ctx: CanvasRenderingContext2D, s: RunState, img: HTMLImageElement, rp: { x: number; len: number; h: number }) {
+type RampLike = { x: number; len: number; h: number };
+const SPRING = { land: 0.16, push: 0.26, damp: 4.5, freq: 19 };
+function rampUnder(s: RunState, x: number) {
+  return s.ramps.find((r) => x >= r.x && x <= r.x + r.len);
+}
+function updateSprings(look: Look, s: RunState) {
+  const p = s.rider;
+  const rp = p.grounded ? rampUnder(s, p.x) : undefined;
+  const push = (x: number, amp: number) => {
+    const old = springAt(look, s, x);
+    look.springs.set(x, { t0: s.time, amp: Math.min(0.32, amp + Math.abs(old) * 0.5) });
+  };
+  // приземлился на лепесток сверху
+  if (rp && look.wasGrounded === false) push(rp.x, SPRING.land);
+  // оттолкнулся: прыжок с лепестка или вылет с кончика
+  if (!p.grounded && look.wasGrounded && look.onRamp !== undefined) push(look.onRamp, SPRING.push);
+  look.onRamp = rp?.x;
+  look.wasGrounded = p.grounded;
+  for (const [x, sp] of look.springs) if (s.time - sp.t0 > 2) look.springs.delete(x);
+}
+/** насколько лепесток сейчас прижат вниз (доля высоты; меньше нуля — подбросило вверх) */
+function springAt(look: Look, s: RunState, x: number) {
+  const sp = look.springs.get(x);
+  if (!sp) return 0;
+  const t = s.time - sp.t0;
+  return sp.amp * Math.exp(-SPRING.damp * t) * Math.cos(SPRING.freq * t);
+}
+/** кончик гнётся сильнее, чем лежащий на земле край */
+const bendAt = (t: number) => 0.25 + 0.95 * Math.max(0, Math.min(1, t));
+/** насколько опустить героя, едущего по прогнувшемуся лепестку */
+function springLift(look: Look, s: RunState) {
+  const p = s.rider;
+  if (!p.grounded) return 0;
+  const rp = rampUnder(s, p.x);
+  if (!rp) return 0;
+  const d = springAt(look, s, rp.x);
+  return (s.terrain.y(p.x) - groundY(s, p.x)) * d * bendAt((p.x - rp.x) / rp.len);
+}
+
+function drawPetalArt(ctx: CanvasRenderingContext2D, s: RunState, img: HTMLImageElement, rp: RampLike, press = 0) {
   const T = s.terrain;
   const sx = rp.len / (PETAL_X1 - PETAL_X0);
   const sy = rp.h / PETAL_RISE;
@@ -1539,7 +1587,9 @@ function drawPetalArt(ctx: CanvasRenderingContext2D, s: RunState, img: HTMLImage
     ctx.save();
     ctx.transform(1, k, 0, 1, xs, ys);
     // +0.3 px внахлёст, чтобы на стыках не просвечивало
-    ctx.drawImage(img, u, 0, sw, img.height, 0, -PETAL_BASE * sy, sw * sx + 0.3, img.height * sy);
+    // прогиб: высота столбика над землёй уменьшается (или растёт при отдаче)
+    const m = 1 - press * bendAt((u + sw / 2 - PETAL_X0) / (PETAL_X1 - PETAL_X0));
+    ctx.drawImage(img, u, 0, sw, img.height, 0, -PETAL_BASE * sy * m, sw * sx + 0.3, img.height * sy * m);
     ctx.restore();
   }
 }
