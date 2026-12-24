@@ -1277,7 +1277,7 @@ const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number; f
   // sink — на сколько px мира доска утоплена в траву
   own: { feet: 46, bottom: 70, sink: 5 },
   // кадры уже нарисованы по кругу (4-й ведёт обратно к 1-му) — играем подряд, а не туда-обратно
-  mushroom: { feet: 46, bottom: 70, sink: 5, frames: 4, fps: 8, loop: true },
+  mushroom: { feet: 46, bottom: 71, sink: 5, frames: 4, fps: 8, loop: true },
   // цвет свечения по кадрам: от розового к сиреневому
   prism: { feet: 44, bottom: 68, sink: 5, frames: 4, fps: 5, glow: [[255, 120, 200], [240, 120, 230], [200, 130, 255], [160, 140, 255]] },
 };
