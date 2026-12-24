@@ -46,6 +46,9 @@ export interface Look {
   /** травинки и пыльца из-под доски */
   dust: { x: number; y: number; vx: number; vy: number; t: number }[];
   /** осколки разбитых камней */
+  /** шлейф доски: нарисованные частички из-под хвоста */
+  trail: TrailBit[];
+  trailT: number;
   debris: { x: number; y: number; vx: number; vy: number; r: number; spin: number; t: number }[];
   ridges: Ridge[];
   /** подсказку про мёд уже показали в этом забеге */
@@ -93,6 +96,8 @@ export function newLook(seed: number): Look {
     baseY: null,
     popups: [],
     dust: [],
+    trail: [],
+    trailT: 0,
     debris: [],
     ripples: [],
     drops: [],
@@ -625,6 +630,7 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     }
     ctx.restore();
   }
+  drawTrail(ctx, s, look, dt);
   drawRider(ctx, s, springLift(look, s));
   ctx.translate(0, -bob);
   if (!s.zen) drawAvalanche(ctx, s, x0);
@@ -1267,6 +1273,7 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
 const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number }> = {
   // sink — на сколько px мира доска утоплена в траву
   own: { feet: 46, bottom: 70, sink: 5 },
+  mushroom: { feet: 46, bottom: 70, sink: 5 },
 };
 const boardImgs: Record<string, HTMLImageElement> = {};
 let boardsLoading = false;
@@ -1282,6 +1289,90 @@ export function boardArt(b: Board) {
   const img = boardImgs[b.id];
   return img ? { img, ...BOARD_ART[b.id] } : null;
 }
+/* ---------- шлейфы досок ----------
+   boards/trail/<id>-1..N.png 48×48 (×3 → 16 px мира), частичка по центру.
+   Частички вылетают из-под хвоста доски, падают, подпрыгивают и катятся по траве, потом тают. */
+interface TrailBit { img: number; x: number; y: number; vx: number; vy: number; k: number; rot: number; spin: number; t: number; life: number }
+const BOARD_TRAIL: Record<string, { count: number; rateGround: number; rateAir: number; life: number; bounce: number }> = {
+  mushroom: { count: 3, rateGround: 9, rateAir: 3, life: 1.5, bounce: 0.45 },
+};
+const trailImgs: Record<string, HTMLImageElement[]> = {};
+let trailsLoading = false;
+function trailArt(id: string) {
+  if (!trailsLoading && typeof window !== "undefined") {
+    trailsLoading = true;
+    for (const [bid, t] of Object.entries(BOARD_TRAIL)) {
+      trailImgs[bid] = [];
+      for (let i = 0; i < t.count; i++) {
+        const img = new Image();
+        img.onload = () => (trailImgs[bid][i] = img);
+        img.src = `/game/safari/boards/trail/${bid}-${i + 1}.png`;
+      }
+    }
+  }
+  return trailImgs[id];
+}
+function drawTrail(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: number) {
+  const id = s.board;
+  const cfg = BOARD_TRAIL[id];
+  const imgs = trailArt(id);
+  const p = s.rider;
+  if (cfg && imgs?.length && !s.knocked && !s.over && dt > 0) {
+    look.trailT += dt * (p.grounded ? cfg.rateGround : cfg.rateAir);
+    while (look.trailT >= 1) {
+      look.trailT -= 1;
+      // хвост доски с учётом наклона и сальто
+      const a = p.angle;
+      const tx = -24 + Math.random() * 8;
+      const ty = -4;
+      const img = Math.floor(Math.random() * cfg.count);
+      look.trail.push({
+        img,
+        x: p.x + tx * Math.cos(a) - ty * Math.sin(a),
+        y: p.y + tx * Math.sin(a) + ty * Math.cos(a),
+        vx: p.vx * (0.2 + Math.random() * 0.25) - 30,
+        vy: -120 - Math.random() * 160,
+        k: 0.7 + Math.random() * 0.5,
+        rot: Math.random() * 0.6 - 0.3,
+        spin: (Math.random() - 0.5) * 4,
+        t: 0,
+        life: cfg.life * (0.75 + Math.random() * 0.5),
+      });
+    }
+  }
+  if (!look.trail.length) return;
+  const T = s.terrain;
+  const bounce = cfg?.bounce ?? 0.45;
+  for (const b of look.trail) {
+    b.t += dt;
+    b.vy += 1000 * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.rot += b.spin * dt;
+    const r = 8 * b.k; // половина частички в px мира
+    const gy = T.y(b.x) - r * 0.8;
+    if (b.y > gy) {
+      // подпрыгнул и покатился по траве
+      b.y = gy;
+      if (b.vy > 0) b.vy = b.vy > 60 ? -b.vy * bounce : 0;
+      b.vx *= 0.82;
+      b.spin = b.vx / Math.max(4, r);
+    }
+    const img = imgs?.[b.img];
+    if (!img) continue;
+    const fade = Math.min(1, (b.life - b.t) / 0.35);
+    const k = (b.k / ART_SCALE) * (0.6 + 0.4 * Math.max(0, fade));
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, fade);
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.rot);
+    ctx.drawImage(img, -img.width * k * 0.5, -img.height * k * 0.5, img.width * k, img.height * k);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  look.trail = look.trail.filter((b) => b.t < b.life);
+}
+
 /** где подошвы героя относительно точки на земле (y вверх — минус) */
 function boardDeck(b: Board) {
   const a = boardArt(b);
