@@ -1264,8 +1264,9 @@ function boardPath(ctx: CanvasRenderingContext2D, b: Board) {
 /* ---------- нарисованные доски ----------
    boards/<id доски>.png 192×72 (×3), нос вправо, середина по x. feet — линия подошв в картинке,
    bottom — низ доски: им она касается земли. Доски без картинки рисуются кодом. */
-const BOARD_ART: Record<string, { feet: number; bottom: number }> = {
-  own: { feet: 40, bottom: 70 },
+const BOARD_ART: Record<string, { feet: number; bottom: number; sink?: number }> = {
+  // sink — на сколько px мира доска утоплена в траву
+  own: { feet: 46, bottom: 70, sink: 5 },
 };
 const boardImgs: Record<string, HTMLImageElement> = {};
 let boardsLoading = false;
@@ -1284,7 +1285,7 @@ export function boardArt(b: Board) {
 /** где подошвы героя относительно точки на земле (y вверх — минус) */
 function boardDeck(b: Board) {
   const a = boardArt(b);
-  return a ? 1 - (a.bottom - a.feet) / ART_SCALE : -7;
+  return a ? 1 + (a.sink ?? 0) - (a.bottom - a.feet) / ART_SCALE : -7;
 }
 
 /** доска в своих координатах: середина по x — 0, верх — y −7, низ — y 1.
@@ -1293,7 +1294,7 @@ export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, own: string, 
   const art = boardArt(b);
   if (art) {
     const k = 1 / ART_SCALE;
-    ctx.drawImage(art.img, -art.img.width * k * 0.5, 1 - art.bottom * k, art.img.width * k, art.img.height * k);
+    ctx.drawImage(art.img, -art.img.width * k * 0.5, 1 + (art.sink ?? 0) - art.bottom * k, art.img.width * k, art.img.height * k);
     return;
   }
   ctx.save();
