@@ -269,6 +269,11 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
     const half = rk.h * 1.05;
     // запас вниз — чтобы низ был под снегом с обеих сторон даже на крутом склоне
     const sink = rk.h * 0.6 + half * Math.abs(s.terrain.slope(rk.x));
+    const img = rockArt(rk.x);
+    if (img) {
+      drawRockArt(ctx, img, rk.x, gy, rk.h, sink);
+      continue;
+    }
     ctx.beginPath();
     ctx.ellipse(rk.x, gy - rk.h * 0.45, half, rk.h * 0.75, 0, Math.PI, 0);
     ctx.lineTo(rk.x + half, gy + sink);
@@ -360,6 +365,11 @@ function drawScene(ctx: CanvasRenderingContext2D, s: RunState, look: Look, dt: n
   for (const rp of s.ramps) {
     const end = rp.x + rp.len;
     if (end < x0 - 20 || rp.x > x1 + 20) continue;
+    const pimg = petalArt();
+    if (pimg) {
+      drawPetalArt(ctx, s, pimg, rp);
+      continue;
+    }
     const tipY = groundY(s, end);
     const restX = rp.x + rp.len * 0.55; // где низ лепестка ложится на землю
     const petal = () => {
@@ -1459,6 +1469,78 @@ function loadArt() {
     const img = new Image();
     img.onload = () => (art.deco[k] = img);
     img.src = `/game/safari/deco/${k}.png`;
+  }
+}
+
+/* ---------- камни и лепестки ----------
+   obstacles/rock-1..3.png 192×160: линия земли на y = 120, опора (96, 120); купол ~95 px над землёй
+   соответствует самому большому камню (h = 26), меньшие — уменьшаются. Вид камня выбирается по его x.
+   obstacles/petal.png 660×210: задний край (30, 180), кончик (630, 30), верх по y = 180 − 150·t².
+   Лепесток режется на узкие столбики: каждый растягивается под длину и высоту трамплина
+   и сдвигается вдоль склона — верх картинки ложится ровно на поверхность, по которой едет герой. */
+
+const ROCK_KINDS = 3;
+const ROCK_GROUND = 120;
+const ROCK_FULL_H = 26;
+const PETAL_X0 = 30;
+const PETAL_X1 = 630;
+const PETAL_BASE = 180;
+const PETAL_RISE = 150;
+const PETAL_SLICE = 12; // ширина столбика в px картинки
+const obstacles: { rocks: (HTMLImageElement | undefined)[]; petal?: HTMLImageElement; loading?: boolean } = { rocks: [] };
+function loadObstacles() {
+  if (obstacles.loading || typeof window === "undefined") return;
+  obstacles.loading = true;
+  for (let i = 0; i < ROCK_KINDS; i++) {
+    const img = new Image();
+    img.onload = () => (obstacles.rocks[i] = img);
+    img.src = `/game/safari/obstacles/rock-${i + 1}.png`;
+  }
+  const img = new Image();
+  img.onload = () => (obstacles.petal = img);
+  img.src = "/game/safari/obstacles/petal.png";
+}
+function rockArt(x: number) {
+  loadObstacles();
+  const k = Math.sin(x * 78.233) * 43758.5453;
+  const i = Math.floor((k - Math.floor(k)) * ROCK_KINDS);
+  return obstacles.rocks[i];
+}
+function petalArt() {
+  loadObstacles();
+  return obstacles.petal;
+}
+
+function drawRockArt(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, gy: number, h: number, sink: number) {
+  const k = (h / ROCK_FULL_H) / ART_SCALE;
+  const w = img.width * k;
+  const top = gy - ROCK_GROUND * k;
+  const low = (img.height - ROCK_GROUND) * k; // сколько картинки уходит под землю
+  const flip = Math.sin(x * 12.9898) > 0;
+  ctx.save();
+  ctx.translate(x, 0);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(img, -w / 2, top, w, img.height * k);
+  // на крутом склоне низ продлеваем нижним рядом картинки, чтобы камень не висел
+  if (sink > low) ctx.drawImage(img, 0, img.height - 2, img.width, 2, -w / 2, gy + low - 0.5, w, sink - low + 0.5);
+  ctx.restore();
+}
+
+function drawPetalArt(ctx: CanvasRenderingContext2D, s: RunState, img: HTMLImageElement, rp: { x: number; len: number; h: number }) {
+  const T = s.terrain;
+  const sx = rp.len / (PETAL_X1 - PETAL_X0);
+  const sy = rp.h / PETAL_RISE;
+  for (let u = 0; u < img.width; u += PETAL_SLICE) {
+    const sw = Math.min(PETAL_SLICE, img.width - u);
+    const xs = rp.x + (u - PETAL_X0) * sx;
+    const xe = xs + sw * sx;
+    const ys = T.y(xs);
+    const k = (T.y(xe) - ys) / (xe - xs);
+    ctx.save();
+    ctx.transform(1, k, 0, 1, xs, ys);
+    // +0.3 px внахлёст, чтобы на стыках не просвечивало
+    ctx.drawImage(img, u, 0, sw, img.height, 0, -PETAL_BASE * sy, sw * sx + 0.3, img.height * sy);
+    ctx.restore();
   }
 }
 
