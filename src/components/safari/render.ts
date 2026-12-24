@@ -2253,7 +2253,104 @@ function drawForest(ctx: CanvasRenderingContext2D, s: RunState, look: Look, bott
   }
 }
 
+/* Нарисованные стволы: forest/trunk-1..3.png 288×384 (×3), бесшовные по высоте; ширина ствола в картинке
+   (TRUNK_ART.w) у каждой своя — для ствола берётся картинка, чья ширина ближе всего, и масштабируется
+   без искажений. forest/branch-1..3.png 96×96: сук торчит влево, бок ствола — правый край, крепление на
+   высоте base; для правой стороны отражается. Дымка и затемнение — заранее подкрашенными копиями. */
+const TRUNK_ART = [
+  { w: 205, cx: 144.5 },
+  { w: 94, cx: 152 },
+  { w: 229, cx: 145.5 },
+];
+const BRANCH_ART = [{ base: 53 }, { base: 52 }, { base: 38 }];
+const forestArt: { trunks: (HTMLImageElement | undefined)[]; branches: (HTMLImageElement | undefined)[]; loading?: boolean } = { trunks: [], branches: [] };
+const tinted = new Map<string, HTMLCanvasElement>();
+function loadForest() {
+  if (forestArt.loading || typeof window === "undefined") return;
+  forestArt.loading = true;
+  TRUNK_ART.forEach((_, i) => {
+    const img = new Image();
+    img.onload = () => (forestArt.trunks[i] = img);
+    img.src = `/game/safari/forest/trunk-${i + 1}.png`;
+  });
+  BRANCH_ART.forEach((_, i) => {
+    const img = new Image();
+    img.onload = () => (forestArt.branches[i] = img);
+    img.src = `/game/safari/forest/branch-${i + 1}.png`;
+  });
+}
+/** копия картинки, подкрашенная цветом col на долю a (дымка — светлым, передний план — тёмным) */
+function tint(img: HTMLImageElement, key: string, col: string, a: number) {
+  if (a <= 0.001) return img;
+  const k = `${key}|${col}|${a.toFixed(2)}`;
+  let c = tinted.get(k);
+  if (!c) {
+    c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = "source-atop";
+    g.globalAlpha = a;
+    g.fillStyle = col;
+    g.fillRect(0, 0, c.width, c.height);
+    tinted.set(k, c);
+  }
+  return c;
+}
+
+function drawTrunkArt(ctx: CanvasRenderingContext2D, tr: Trunk, x: number, top: number, bottom: number, front: boolean, far: number) {
+  // картинка с ближайшей шириной
+  let best = -1;
+  let diff = Infinity;
+  TRUNK_ART.forEach((t, i) => {
+    if (!forestArt.trunks[i]) return;
+    const d = Math.abs(Math.log(t.w / ART_SCALE / tr.w));
+    if (d < diff) {
+      diff = d;
+      best = i;
+    }
+  });
+  if (best < 0) return false;
+  const ta = TRUNK_ART[best];
+  const img = forestArt.trunks[best]!;
+  const k = tr.w / ta.w; // px мира на px картинки
+  const col = front ? "#2a1816" : "#d6cfe0";
+  const amt = front ? 0.28 : Math.round((0.08 + far * 0.55) * 20) / 20;
+  const timg = tint(img, `t${best}`, col, amt);
+  const W = img.width * k;
+  const H = img.height * k;
+  const left = x - ta.cx * k;
+  // сучья — до ствола: их основание прячется за его боком
+  for (let j = 0; j < 2; j++) {
+    const hy = hash01(tr.id, 10 + j);
+    if (hy < 0.3) continue;
+    const bi = Math.floor(hash01(tr.id, 16 + j) * BRANCH_ART.length);
+    const bimg = forestArt.branches[bi];
+    if (!bimg) continue;
+    const by = top + 60 + hy * Math.max(40, (bottom - top) * 0.45);
+    const dir = hash01(tr.id, 12 + j) < 0.5 ? -1 : 1; // −1 — влево
+    const bk = k * (0.9 + hash01(tr.id, 18 + j) * 0.4);
+    const bw = bimg.width * bk;
+    const edge = x + dir * (ta.w / 2) * k - dir * 10 * bk; // заходит за бок ствола, чтобы не висел в воздухе
+    ctx.save();
+    ctx.translate(edge, by);
+    ctx.scale(-dir, 1); // картинка смотрит влево; для правой стороны — отражаем
+    ctx.drawImage(tint(bimg, `b${bi}`, col, amt), -bw, -BRANCH_ART[bi].base * bk, bw, bimg.height * bk);
+    ctx.restore();
+  }
+  // ствол: полоса повторяется по высоте, привязана к миру — не «плывёт»
+  const y0 = Math.floor(top / H) * H;
+  for (let y = y0; y < bottom; y += H) ctx.drawImage(timg, left, y, W, H + 0.5);
+  return true;
+}
+
 function drawTrunk(ctx: CanvasRenderingContext2D, tr: Trunk, x: number, top: number, bottom: number, front: boolean) {
+  loadForest();
+  {
+    const far0 = front ? 0 : Math.min(1, (0.92 - tr.k) / 0.2);
+    if (drawTrunkArt(ctx, tr, x, top, bottom, front, Math.max(0, far0))) return;
+  }
   // дымка: задние стволы тем светлее, чем дальше; передние — тёмные
   const far = front ? 0 : Math.min(1, (0.92 - tr.k) / 0.2);
   const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
