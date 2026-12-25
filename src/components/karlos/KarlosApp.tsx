@@ -9,12 +9,15 @@ import { blow, canChoose, choose, currentCard, equip, equipDetector, finishAnoma
 import { detectorPic, getDetector } from "@/karlos/detectors";
 import { getWeapon, HITS } from "@/karlos/gear";
 import { getPlace } from "@/karlos/places";
+import { modeOf, soundsOf } from "@/karlos/sounds";
 import { EMPTY_KARLOS, keep, loadKarlos, writeKarlos, type KarlosSave } from "@/karlos/save";
 import ItemGlyph from "../game/ItemGlyph";
 import AnomalyGame from "./AnomalyGame";
 import Art from "./Art";
 import FightGame from "./FightGame";
 import GearIcon from "./GearIcon";
+import { KarlosAudio, loadVolume, LOUD, writeVolume, type Volume } from "./audio";
+import SoundPanel from "./SoundPanel";
 import Inventory, { type ItemInfo } from "./Inventory";
 import "../game/game.css";
 import "./karlos.css";
@@ -113,6 +116,9 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
   const [playing, setPlaying] = useState(false);
   const [bag, setBag] = useState(false);
   const [ask, setAsk] = useState(false);
+  const [mixer, setMixer] = useState(false);
+  const [volume, setVolume] = useState<Volume>(LOUD);
+  const audio = useRef<KarlosAudio | null>(null);
   /** куда сейчас наклонена карточка */
   const [lean, setLean] = useState<Side | null>(null);
   const [nope, setNope] = useState(false);
@@ -129,14 +135,47 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
     writeKarlos(s);
     setSave(s);
   }, []);
-  const setRun = useCallback((r: Run) => put(keep(saveRef.current, r)), [put]);
+  const setRun = useCallback(
+    (r: Run) => {
+      const was = saveRef.current.run;
+      audio.current?.play(was ? soundsOf(was, r) : ["newlife"]);
+      put(keep(saveRef.current, r));
+    },
+    [put],
+  );
 
   useEffect(() => {
     saveRef.current = loadKarlos();
     setSave(saveRef.current);
     setReady(true);
-    return () => window.clearTimeout(timer.current);
+    const a = (audio.current = new KarlosAudio());
+    const v = loadVolume();
+    setVolume(v);
+    a.set(v);
+    const hide = () => (document.hidden ? a.sleep() : a.wake());
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.clearTimeout(timer.current);
+      document.removeEventListener("visibilitychange", hide);
+      a.destroy();
+      audio.current = null;
+    };
   }, []);
+
+  // у каждого режима своя музыка; под открытым инвентарём она глуше
+  const mode = playing && run ? modeOf(run) : null;
+  useEffect(() => audio.current?.music(mode), [mode, ready]);
+  useEffect(() => audio.current?.muffle(bag), [bag]);
+
+  const loud = (v: Volume) => {
+    setVolume(v);
+    writeVolume(v);
+    audio.current?.set(v);
+  };
+  const openBag = (on: boolean) => {
+    setBag(on);
+    audio.current?.play([on ? "open" : "close"]);
+  };
 
   // на телефоне игра занимает весь экран — страница под ней не прокручивается
   useEffect(() => {
@@ -165,6 +204,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
         place(0, true);
         setLean(null);
         setNope(true);
+        audio.current?.play(["nope"]);
         window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => setNope(false), 1600);
         return;
@@ -172,6 +212,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
       busy.current = true;
       setNope(false);
       setLean(side);
+      if (r.phase === "card") audio.current?.play(["swipe"]);
       const c = r.phase === "card" ? currentCard(r)[side] : null;
       // карточка остаётся на столе, если на ней сейчас покажут, что случилось
       const after = r.phase === "card" ? choose(r, side) : next(r);
@@ -193,8 +234,11 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
   useEffect(() => {
     if (!playing) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setBag(false);
-      if (bag || ask || e.repeat) return;
+      if (e.key === "Escape") {
+        setBag(false);
+        setMixer(false);
+      }
+      if (bag || ask || mixer || e.repeat) return;
       const side = e.key === "ArrowLeft" ? "left" : e.key === "ArrowRight" ? "right" : null;
       if (!side) return;
       e.preventDefault();
@@ -202,7 +246,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [playing, bag, ask, go]);
+  }, [playing, bag, ask, mixer, go]);
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (busy.current || drag.current || e.button) return;
@@ -235,6 +279,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
   };
 
   const begin = () => {
+    audio.current?.unlock();
     if (!saveRef.current.run) setRun(newLife(saveRef.current.life, seed()));
     setPlaying(true);
   };
@@ -314,17 +359,22 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
 
   return (
     <div className="game">
-      <div className={`kar-stage${struck?.dmg ? " struck" : ""}`} ref={stage}>
+      <div className={`kar-stage${struck?.dmg ? " struck" : ""}`} ref={stage} onPointerDownCapture={() => audio.current?.unlock()} onKeyDownCapture={() => audio.current?.unlock()}>
         <div className="kar-hud">
-          <button type="button" className="kar-ico" onClick={() => { setBag(false); setPlaying(false); }} aria-label="Выйти из игры">
-            <svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18" /></svg>
-          </button>
+          <div className="kar-hud-side">
+            <button type="button" className="kar-ico" onClick={() => { setBag(false); setMixer(false); setPlaying(false); }} aria-label="Выйти из игры">
+              <svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18" /></svg>
+            </button>
+            <button type="button" className="kar-ico" onClick={() => { setBag(false); setMixer((v) => !v); }} aria-label="Звук" aria-expanded={mixer}>
+              <svg viewBox="0 0 24 24"><path d={volume.music || volume.sfx ? "M4 9.5 H8 L13 5 V19 L8 14.5 H4 Z M16.5 9 Q18.5 12 16.5 15 M19 6.5 Q22.5 12 19 17.5" : "M4 9.5 H8 L13 5 V19 L8 14.5 H4 Z M16.5 9.5 L21 14.5 M21 9.5 L16.5 14.5"} /></svg>
+            </button>
+          </div>
           <div className="kar-stats">
             {STATS.map((s) => (
               <StatIcon key={`${s.id}${struck && s.id === "health" ? run.fight?.n : ""}`} stat={s} value={run[s.id]} hint={hints.includes(s.id)} delta={fx[s.id]} />
             ))}
           </div>
-          <button type="button" className="kar-ico" onClick={() => setBag((v) => !v)} aria-label={`Инвентарь, находок: ${run.bag.length}`} aria-expanded={bag}>
+          <button type="button" className="kar-ico" onClick={() => { setMixer(false); openBag(!bag); }} aria-label={`Инвентарь, находок: ${run.bag.length}`} aria-expanded={bag}>
             <svg viewBox="0 0 24 24"><path d="M5 10 Q5 5 12 5 Q19 5 19 10 V20 H5 Z M9 5 V3 H15 V5 M8 14 H16 V20 M8 14 V20" /></svg>
             {run.bag.length > 0 && <i>{run.bag.length}</i>}
           </button>
@@ -350,9 +400,9 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
             </button>
           </div>
         ) : run.phase === "anomaly" ? (
-          <AnomalyGame key={run.step} tier={tierOf(run)} detector={getDetector(run.detector)} paused={bag} onEnd={(how) => setRun(finishAnomaly(run, how))} />
+          <AnomalyGame key={run.step} tier={tierOf(run)} detector={getDetector(run.detector)} paused={bag || mixer} onSignal={(near) => audio.current?.signal(run.detector, near)} onEnd={(how) => setRun(finishAnomaly(run, how))} />
         ) : run.phase === "fight" ? (
-          <FightGame run={run} card={card} paused={bag} face={<CardFace card={card} run={run} />} onBlow={() => setRun(blow(run))} onEnd={() => setRun(finishFight(run))} />
+          <FightGame run={run} card={card} paused={bag || mixer} face={<CardFace card={card} run={run} />} onBlow={() => setRun(blow(run))} onEnd={() => setRun(finishFight(run))} />
         ) : (
           <>
             <div className="kar-text" aria-live="polite">
@@ -404,7 +454,8 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
           </>
         )}
 
-        {bag && <Inventory run={run} info={info} onEquip={(id) => setRun(equip(run, id))} onDetector={(id) => setRun(equipDetector(run, id))} onClose={() => setBag(false)} />}
+        {bag && <Inventory run={run} info={info} onEquip={(id) => setRun(equip(run, id))} onDetector={(id) => setRun(equipDetector(run, id))} onClose={() => openBag(false)} />}
+        {mixer && <SoundPanel volume={volume} onChange={loud} onClose={() => setMixer(false)} />}
       </div>
     </div>
   );

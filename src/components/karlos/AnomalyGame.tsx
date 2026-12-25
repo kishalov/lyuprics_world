@@ -26,7 +26,7 @@ const Mitten = () => (
   </g>
 );
 
-export default function AnomalyGame({ tier, detector, paused, onEnd }: { tier: Tier; detector: KarlosDetector; paused: boolean; onEnd: (how: "won" | "burst" | "left") => void }) {
+export default function AnomalyGame({ tier, detector, paused, onSignal, onEnd }: { tier: Tier; detector: KarlosDetector; paused: boolean; onSignal: (near: number) => void; onEnd: (how: "won" | "burst" | "left") => void }) {
   const [h, setH] = useState(() => newHunt(tier, () => 0.62));
   const [started, setStarted] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
@@ -37,8 +37,10 @@ export default function AnomalyGame({ tier, detector, paused, onEnd }: { tier: T
   const live = useRef(false);
   const still = useRef(paused);
   const end = useRef(onEnd);
+  const signal = useRef(onSignal);
   useEffect(() => {
     end.current = onEnd;
+    signal.current = onSignal;
     still.current = paused;
     if (paused) {
       keys.current.clear();
@@ -73,6 +75,7 @@ export default function AnomalyGame({ tier, detector, paused, onEnd }: { tier: T
         y += (ky / n) * KEY_SPEED * dt;
         state = stepHunt(state, tier, detector, dt, x, y);
         setH(state);
+        signal.current(state.inside ? 1 : Math.max(0, 0.85 * (1 - Math.hypot(state.x, state.y))));
         if (state.end) return end.current(state.end);
       }
       raf = requestAnimationFrame(tick);
