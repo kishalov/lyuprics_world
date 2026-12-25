@@ -947,6 +947,24 @@ function drawHoneySurface(ctx: CanvasRenderingContext2D, img: HTMLImageElement, 
   }
 }
 
+/* syrup-cloud-1..N.png 384×288 (×3): кадры облачка, идут по кругу. Середина картинки — центр облачка;
+   струйка начинается под ним, поэтому её начало прячется за облаком в любом кадре. */
+const SYRUP_CLOUD = { frames: 6, fps: 6 };
+const syrupCloudImgs: (HTMLImageElement | undefined)[] = [];
+let syrupCloudLoading = false;
+function syrupCloudArt(t: number) {
+  if (!syrupCloudLoading && typeof window !== "undefined") {
+    syrupCloudLoading = true;
+    for (let i = 0; i < SYRUP_CLOUD.frames; i++) {
+      const img = new Image();
+      img.onload = () => (syrupCloudImgs[i] = img);
+      img.src = `/game/safari/syrup-cloud-${i + 1}.png`;
+    }
+  }
+  if (syrupCloudImgs.filter(Boolean).length < SYRUP_CLOUD.frames) return null;
+  return syrupCloudImgs[Math.floor(Math.max(0, t) * SYRUP_CLOUD.fps) % SYRUP_CLOUD.frames]!;
+}
+
 const SYRUP = "#f27fb2";
 const SYRUP_LIGHT = "#ffc2dc";
 
@@ -1081,6 +1099,14 @@ function drawSyrup(ctx: CanvasRenderingContext2D, s: RunState, sx: number, len: 
   ctx.fill();
   ctx.globalAlpha = 1;
 
+  // нарисованное облачко: кадры по кругу; середина картинки — в (cx, cy), струйка начинается под ним
+  const cimg = syrupCloudArt(t + sx * 0.01);
+  if (cimg) {
+    const k = 1 / ART_SCALE;
+    ctx.drawImage(cimg, cx - cimg.width * k * 0.5, cy - cimg.height * k * 0.5, cimg.width * k, cimg.height * k);
+    ctx.restore();
+    return;
+  }
   // облачко: пухлое, снизу порозовевшее от сиропа
   const puffs: [number, number, number][] = [
     [-34, 4, 18],
