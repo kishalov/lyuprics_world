@@ -1,0 +1,141 @@
+/* 1000 жизней Карлоса: кнопки — общие с «Охотой» (game.css), здесь только своё */
+
+.kar-wait { min-height: 420px; }
+
+/* ---------- заставка ---------- */
+.kar-intro { display: flex; align-items: center; gap: 34px; padding: 30px 34px; background: var(--card); border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); }
+.kar-fan { flex: none; position: relative; width: 300px; height: 250px; }
+.kar-fan span { position: absolute; left: 80px; top: 22px; width: 140px; padding: 7px 7px 26px; border: var(--line) solid var(--ink); border-radius: 18px; transform-origin: 50% 130%; }
+.kar-fan span:nth-child(1) { transform: translateX(-26px) rotate(-19deg); }
+.kar-fan span:nth-child(3) { transform: translateX(26px) rotate(19deg); }
+.kar-fan svg { display: block; width: 100%; aspect-ratio: 1; border: 2px solid var(--ink); border-radius: 11px; }
+.kar-intro h2 { margin: 0 0 10px; font-family: var(--hand); font-weight: 400; font-size: 34px; line-height: 1.05; }
+.kar-intro p { margin: 0 0 12px; max-width: 52ch; font-size: 16px; line-height: 1.5; }
+.kar-intro .kar-best { color: var(--ink2); font-size: 14.5px; }
+.kar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; }
+.kar-go { font-size: 23px; padding: 9px 28px 11px; }
+
+/* ---------- стол ---------- */
+.kar-stage { --w: min(300px, 78vw, 38dvh); position: relative; scroll-margin-top: 72px; display: flex; flex-direction: column; align-items: center; max-width: 560px; min-height: 660px; margin: 0 auto; padding: 12px 14px 22px; overflow: hidden;
+  background: #fdf8ea; border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); }
+.kar-hud { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.kar-ico { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; cursor: pointer; color: var(--ink); background: var(--card); border: var(--line) solid var(--ink); border-radius: 50%; }
+.kar-ico:hover { background: var(--accent2); }
+.kar-ico svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.kar-ico i { position: absolute; right: -6px; top: -6px; min-width: 21px; padding: 2px 5px 3px; font-style: normal; font-size: 12px; font-weight: 800; line-height: 1; color: #fff; background: #b8402f; border: 2px solid var(--ink); border-radius: 999px; }
+.kar-stats { display: flex; gap: clamp(16px, 6vw, 34px); }
+.kar-stat { position: relative; display: grid; justify-items: center; min-width: 38px; }
+.kar-stat svg { width: 36px; height: 36px; overflow: visible; }
+.kar-level { transition: transform .4s cubic-bezier(.3, .8, .3, 1); }
+.kar-stat b { font-size: 14px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.kar-stat.low b { color: #b8402f; }
+.kar-dot { width: 8px; height: 8px; margin-bottom: 2px; background: var(--ink); border-radius: 50%; opacity: 0; transform: scale(.3); transition: opacity .15s, transform .15s; }
+.kar-dot.on { opacity: 1; transform: none; }
+.kar-stat em { position: absolute; left: 50%; top: -9px; translate: -50% 0; padding: 2px 6px 3px; font-style: normal; font-size: 13px; font-weight: 800; line-height: 1; white-space: nowrap; color: #fff; border: 2px solid var(--ink); border-radius: 999px; animation: karPop .3s cubic-bezier(.3, 1.6, .5, 1); }
+.kar-stat .plus { background: #3f7a35; }
+.kar-stat .minus { background: #b8402f; }
+@keyframes karPop { from { opacity: 0; scale: .5; } }
+
+.kar-where { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 12px; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.kar-where b { font-family: var(--hand); font-weight: 400; font-size: 20px; color: var(--ink); }
+
+.kar-text { flex: 1 0 auto; display: grid; place-items: center; width: 100%; max-width: 440px; min-height: 106px; padding: 8px 4px; text-align: center; }
+.kar-text p { margin: 0; font-size: 16.5px; font-weight: 500; line-height: 1.42; text-wrap: pretty; animation: karText .3s ease-out; }
+@keyframes karText { from { opacity: 0; } }
+
+/* ---------- карточка ---------- */
+.kar-table { flex: none; position: relative; width: var(--w); height: calc(var(--w) * 1.24); }
+.kar-card { flex: none; width: var(--w); height: calc(var(--w) * 1.24); border: var(--line) solid var(--ink); border-radius: 24px; }
+.kar-back { position: absolute; inset: 0; background: #88cad1 url(/grass.svg) center / 120px; background-blend-mode: multiply; box-shadow: 0 5px 0 var(--ink); }
+.kar-front { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 9px 9px 0; overflow: hidden; background: var(--type); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; will-change: transform; animation: karIn .26s ease-out; }
+.kar-front:active { cursor: grabbing; }
+@keyframes karIn { from { rotate: y 80deg; } }
+.kar-pic { position: relative; flex: none; width: 100%; aspect-ratio: 1; overflow: hidden; background: #fffdf6; border: 2px solid var(--ink); border-radius: 15px; pointer-events: none; }
+.kar-pic img, .kar-pic > svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.kar-pic.contain { background: radial-gradient(circle at 50% 45%, #fff 0, #eaf3d3 75%); }
+.kar-pic.contain img { object-fit: contain; padding: 12px; }
+.kar-ways { display: flex; }
+.kar-ways span { flex: 1; min-width: 0; display: grid; place-items: center; padding: 6px; background: #eaf3d3; }
+.kar-ways span + span { background: #fbe6c8; border-left: 2px dashed var(--ink); }
+.kar-ways img { height: auto; max-height: 90%; object-fit: contain; }
+.kar-found { display: grid; place-items: center; background: #fdf3c8; }
+.kar-found > svg { width: 72%; height: 72%; animation: karPop .4s cubic-bezier(.3, 1.6, .5, 1); overflow: visible; }
+.kar-name { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding-bottom: 4px; text-align: center; pointer-events: none; }
+.kar-name b { font-family: var(--hand); font-weight: 400; font-size: clamp(18px, calc(var(--w) * .075), 23px); line-height: 1.05; }
+.kar-name small { font-size: 12px; font-weight: 700; }
+.kar-lean { position: absolute; left: 0; right: 0; top: 0; padding: 14px 20px 16px; pointer-events: none; font-family: var(--hand); font-size: 21px; line-height: 1.1; color: #fff; background: rgba(28, 25, 23, .82); }
+.kar-lean.left { text-align: right; }
+.kar-lean.right { text-align: left; }
+.kar-nope { position: absolute; left: 50%; top: 42%; translate: -50% 0; padding: 8px 18px 9px; font-weight: 700; font-size: 15px; white-space: nowrap; background: var(--card); border: var(--line) solid var(--ink); border-radius: 999px; animation: karPop .25s ease-out; }
+
+.kar-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 440px; margin-top: 22px; }
+.kar-btns.one { grid-template-columns: minmax(0, 220px); justify-content: center; }
+.kar-btns .game-btn { justify-content: center; min-height: 48px; padding: 6px 12px 8px; font-size: 18px; text-align: center; touch-action: manipulation; }
+.kar-btns .poor { color: #756c61; background: #f1ebdc; }
+
+/* ---------- аномалия ---------- */
+.kar-pull { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 100%; user-select: none; -webkit-user-select: none; }
+.kar-mood { flex: 1; display: grid; place-items: center; min-height: 106px; margin: 0; padding: 0 8px; text-align: center; font-family: var(--hand); font-size: 25px; line-height: 1.1; text-wrap: balance; }
+.kar-mood.warn { color: #96590a; }
+.kar-mood.angry { color: #b8402f; }
+.kar-pull-card { overflow: hidden; background: #dcd0f3; cursor: pointer; touch-action: none; -webkit-touch-callout: none; transition: background .15s; }
+.kar-pull-card svg { display: block; width: 100%; height: 100%; }
+.kar-pull-card.warn { background: #fbd98a; }
+.kar-pull-card.angry { background: #f0907f; animation: karShake .16s linear infinite; }
+@keyframes karShake { 25% { translate: -4px 2px; } 75% { translate: 4px -2px; } }
+.kar-hold { touch-action: none; -webkit-touch-callout: none; }
+.kar-pull .kar-swirl { animation-duration: 5s; }
+
+/* ---------- итог жизни и рюкзак ---------- */
+.kar-end { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 10px; text-align: center; }
+.kar-end h2, .kar-bag h2 { margin: 0; font-family: var(--hand); font-weight: 400; font-size: 34px; line-height: 1.05; text-wrap: balance; }
+.kar-end p { margin: 0; max-width: 36ch; font-size: 17px; line-height: 1.45; }
+.kar-end ul { list-style: none; display: flex; gap: 22px; margin: 6px 0 12px; padding: 0; }
+.kar-end li { display: flex; flex-direction: column; align-items: center; max-width: 90px; font-size: 13.5px; line-height: 1.25; color: var(--ink2); }
+.kar-end li b { font-family: var(--hand); font-weight: 400; font-size: 38px; line-height: 1.1; color: var(--ink); }
+.kar-bag { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: rgba(28, 25, 23, .4); }
+.kar-bag > div { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(380px, 100%); max-height: 100%; padding: 20px; overflow: auto; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; }
+.kar-bag p { margin: 0; text-align: center; font-size: 15px; line-height: 1.4; }
+.kar-bag ul { list-style: none; width: 100%; margin: 0; padding: 0; }
+.kar-bag li { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 15px; }
+.kar-bag li b { flex: 1; }
+.kar-bag li span { font-size: 13.5px; color: var(--ink2); }
+
+/* ---------- движение временных рисунков ---------- */
+.kar-swirl { animation: karSpin 14s linear infinite; }
+@keyframes karSpin { to { transform: rotate(360deg); } }
+.kar-eyes { animation: karBlink 4.2s infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes karBlink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.08); } }
+.kar-spark { animation: karFloat 3.4s ease-in-out infinite; }
+@keyframes karFloat { 50% { transform: translate(6px, -12px); } }
+.kar-fire { animation: karFire .7s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes karFire { to { transform: scale(.93, 1.08); } }
+.kar-tear { animation: karTear 2.6s ease-in infinite; }
+@keyframes karTear { 0% { opacity: 0; } 20% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(44px); } }
+
+/* ---------- телефон: игра во весь экран ---------- */
+@media (max-width: 760px), (max-height: 520px) {
+  html.karlos-open, html.karlos-open body { overflow: hidden; overscroll-behavior: none; }
+  .kar-stage { --w: min(340px, 82vw, 40dvh); position: fixed; inset: 0; z-index: 60; max-width: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; overflow: hidden auto;
+    padding: calc(10px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom)); }
+  .kar-intro { flex-direction: column; gap: 6px; padding: 20px 20px 24px; }
+  .kar-intro h2 { font-size: 29px; }
+  .kar-text p { font-size: 16px; }
+}
+@media (max-width: 380px) { .kar-btns .game-btn { font-size: 16px; padding-inline: 8px; } }
+/* телефон лёжа: карточка справа, текст и кнопки слева */
+@media (max-height: 520px) and (orientation: landscape) {
+  .kar-stage { --w: min(250px, calc((100dvh - 34px) / 1.24)); display: grid; grid-template-columns: minmax(0, 1fr) var(--w); grid-template-rows: auto auto 1fr auto; gap: 0 26px; align-items: center; padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right)); padding-block: 14px 18px; }
+  .kar-pull { display: contents; }
+  .kar-hud, .kar-where, .kar-text, .kar-mood, .kar-btns { grid-column: 1; justify-self: center; }
+  .kar-table, .kar-pull-card { grid-column: 2; grid-row: 1 / 5; }
+  .kar-text, .kar-mood { min-height: 0; grid-row: 3; }
+  .kar-btns { margin-top: 8px; grid-row: 4; }
+  .kar-end { grid-column: 1 / 3; grid-row: 2 / 5; gap: 8px; }
+  .kar-stage:has(.kar-end) .kar-where { display: none; }
+  .kar-stage:has(.kar-end) .kar-hud { grid-column: 1 / 3; }
+  .kar-end ul { margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kar-swirl, .kar-eyes, .kar-spark, .kar-fire, .kar-tear, .kar-pull-card.angry, .kar-front, .kar-text p { animation: none; }
+}
