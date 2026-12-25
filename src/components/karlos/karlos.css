@@ -19,8 +19,9 @@
 .kar-stage { --w: min(300px, 78vw, 38dvh); position: relative; scroll-margin-top: 72px; display: flex; flex-direction: column; align-items: center; max-width: 560px; min-height: 660px; margin: 0 auto; padding: 12px 14px 22px; overflow: hidden;
   background: #fdf8ea; border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); }
 .kar-hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; width: 100%; }
-.kar-hud > .kar-ico { justify-self: end; }
+.kar-hud-side.end { justify-self: end; }
 .kar-hud-side { display: flex; gap: 6px; }
+.kar-stage:fullscreen { width: 100%; height: 100%; }
 .kar-ico { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; cursor: pointer; color: var(--ink); background: var(--card); border: var(--line) solid var(--ink); border-radius: 50%; }
 .kar-ico:hover { background: var(--accent2); }
 .kar-ico svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -160,11 +161,51 @@ button.kar-slot.picked { background: #fdf3c8; box-shadow: 0 0 0 3px var(--accent
 .kar-tear { animation: karTear 2.6s ease-in infinite; }
 @keyframes karTear { 0% { opacity: 0; } 20% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(44px); } }
 
+/* ---------- полноэкранный режим на компьютере и планшете ---------- */
+html.karlos-full, html.karlos-full body { overflow: hidden; }
+@media (min-width: 761px) and (min-height: 521px) {
+  .kar-stage.full { --w: min(480px, 43dvh, calc((100dvh - 345px) / 1.24)); --col: 760px; position: fixed; inset: 0; z-index: 60; max-width: none; min-height: 0; margin: 0; padding: 20px 24px 34px; border: 0; border-radius: 0; box-shadow: none;
+    background: linear-gradient(#fdf8ea, #fdf8ea) center / var(--col) 100% no-repeat, linear-gradient(var(--ink), var(--ink)) center / calc(var(--col) + 5px) 100% no-repeat, var(--grass) url(/grass.svg) center / 240px; }
+  .full .kar-hud { max-width: calc(var(--col) - 40px); }
+  .full .kar-ico { width: 52px; height: 52px; }
+  .full .kar-ico svg { width: 28px; height: 28px; }
+  .full .kar-stats { gap: 46px; }
+  .full .kar-stat svg { width: 46px; height: 46px; }
+  .full .kar-stat b { font-size: 17px; }
+  .full .kar-where { font-size: 16px; }
+  .full .kar-where b { font-size: 27px; }
+  .full .kar-text { max-width: 620px; }
+  .full .kar-text p { font-size: clamp(17px, 2.4dvh, 23px); }
+  .full .kar-mood { font-size: 32px; }
+  .full .kar-name b { font-size: clamp(20px, calc(var(--w) * .075), 34px); }
+  .full .kar-name small { font-size: 14px; }
+  .full .kar-lean { font-size: 26px; }
+  .full .kar-hp { height: 26px; }
+  .full .kar-hp span { font-size: 15px; }
+  .full .kar-btns { max-width: 600px; }
+  .full .kar-btns.one { grid-template-columns: minmax(0, 300px); }
+  .full .kar-btns .game-btn { min-height: 58px; font-size: 23px; }
+  .full .kar-inv { width: min(540px, 100%); }
+  .full .kar-sound { width: min(380px, 100%); }
+}
+@media (min-width: 761px) and (min-height: 521px) and (max-height: 760px) {
+  .kar-stage.full { --w: min(43dvh, calc((100dvh - 322px) / 1.24)); padding: 12px 24px 16px; }
+  .full .kar-text, .full .kar-mood { min-height: 74px; }
+  .full .kar-btns .game-btn { min-height: 50px; font-size: 20px; }
+  .full .kar-btns { margin-top: 16px; }
+  .full .kar-name b { font-size: clamp(16px, calc(var(--w) * .075), 24px); }
+  .full .kar-name small { font-size: clamp(10.5px, calc(var(--w) * .049), 13px); }
+  .full .kar-hp { height: 19px; margin-top: 2px; }
+  .full .kar-hp span { font-size: 12px; }
+}
+
 /* ---------- телефон: игра во весь экран ---------- */
 @media (max-width: 760px), (max-height: 520px) {
   html.karlos-open, html.karlos-open body { overflow: hidden; overscroll-behavior: none; }
   .kar-stage { --w: min(340px, 82vw, 40dvh); position: fixed; inset: 0; z-index: 60; max-width: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; overflow: hidden auto;
     padding: calc(10px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom)); }
+  /* браузер не умеет полный экран, а игра и так во всё окно — кнопка ни к чему */
+  .kar-fs.plain { display: none; }
   .kar-intro { flex-direction: column; gap: 6px; padding: 20px 20px 24px; }
   .kar-intro h2 { font-size: 29px; }
   .kar-text p { font-size: 16px; }
