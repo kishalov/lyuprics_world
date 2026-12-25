@@ -10,7 +10,8 @@
 
 import { ITEMS, getItem, type Rarity } from "@/game/items";
 import { nextRandom } from "@/semik/random";
-import { CARDS, ENDINGS, getCard, type Card, type CardType, type Choice, type Fx, type Side, type Stat } from "./cards";
+import { CARDS, ENDINGS, getCard, type Card, type CardType, type Choice, type Fx, type Outcome, type Side, type Stat } from "./cards";
+import { FIRST_DETECTOR, getDetector } from "./detectors";
 import { enemyBlow, heroBlow, newFight, type Fight } from "./fight";
 import { FIRST_WEAPON, getWeapon } from "./gear";
 import { getPlace, neighbours, START } from "./places";
@@ -24,10 +25,10 @@ const STAY: [number, number] = [2, 4];
 const MEMORY = 9;
 /** сколько здоровья отнимает лопнувшая аномалия */
 const BURST: Record<1 | 2 | 3, number> = { 1: 2, 2: 3, 3: 4 };
-/** шансы редкостей вещичек в аномалии */
+/** шансы редкостей вещичек в аномалии; детектор отсекает то, что выше его потолка, и сдвигает шансы (boost) */
 const RARITY: Record<1 | 2 | 3, Partial<Record<Rarity, number>>> = {
-  1: { 1: 60, 2: 32, 3: 8 },
-  2: { 1: 20, 2: 42, 3: 28, 4: 10 },
+  1: { 1: 60, 2: 32, 3: 8, 4: 2 },
+  2: { 1: 20, 2: 42, 3: 28, 4: 10, 5: 2 },
   3: { 2: 20, 3: 42, 4: 28, 5: 10 },
 };
 /** сколько монет дают за вещичку */
@@ -46,6 +47,9 @@ export interface Run {
   weapons: string[];
   /** оружие в руке */
   weapon: string;
+  detectors: string[];
+  /** детектор, с которым Карлос идёт к аномалии */
+  detector: string;
   fight: Fight | null;
   flags: string[];
   used: string[];
@@ -60,7 +64,7 @@ export interface Run {
   /** для развилки: куда ведут левая и правая тропы */
   ways: [string, string] | null;
   phase: Phase;
-  result: { text: string; fx: Fx; item?: string; weapon?: string } | null;
+  result: { text: string; fx: Fx; items: string[]; weapon?: string; detector?: string } | null;
   ending: string;
   /** номер карточки — чтобы экран знал, что она новая */
   step: number;
@@ -73,7 +77,7 @@ const clone = (s: Run): Run => structuredClone(s);
 
 export function newLife(life: number, seed: number): Run {
   const s: Run = {
-    life, ...FIRST, bag: [], weapons: [FIRST_WEAPON], weapon: FIRST_WEAPON, fight: null, flags: [], used: [], recent: [], place: START, from: null, stay: 3, days: 1, visited: [START],
+    life, ...FIRST, bag: [], weapons: [FIRST_WEAPON], weapon: FIRST_WEAPON, detectors: [FIRST_DETECTOR], detector: FIRST_DETECTOR, fight: null, flags: [], used: [], recent: [], place: START, from: null, stay: 3, days: 1, visited: [START],
     card: "", ways: null, phase: "card", result: null, ending: "", step: 0, rnd: seed | 0,
   };
   draw(s);
@@ -87,6 +91,8 @@ const fits = (s: Run, c: Card) =>
   (!c.ifNot || !s.flags.includes(c.ifNot)) &&
   (!c.needBag || s.bag.length > 0) &&
   (!c.noWeapon || !s.weapons.includes(c.noWeapon)) &&
+  (!c.noDetector || !s.detectors.includes(c.noDetector)) &&
+  (!(c.right.weapon || c.right.detector) || canChoose(s, c.right)) &&
   (!c.once || !s.used.includes(c.id));
 
 function draw(s: Run) {
@@ -115,7 +121,7 @@ function draw(s: Run) {
     const types = (Object.keys(deck) as CardType[]).filter((t) => pool.some((c) => c.type === t));
     let k = roll(s) * types.reduce((n, t) => n + deck[t], 0);
     const type = types.find((t) => (k -= deck[t]) < 0) || types[0];
-    next = pick(s, pool.filter((c) => c.type === type));
+    next = pick(s, pool.filter((c) => c.type === type).flatMap((c) => Array<Card>(c.often || 1).fill(c)));
   }
   s.card = next.id;
   s.used = [...new Set([...s.used, next.id])];
@@ -165,16 +171,21 @@ function die(s: Run, type: CardType) {
 }
 
 /** показать, что случилось, или сразу перейти к следующей карточке */
-function settle(s: Run, text: string | undefined, fx: Fx, item?: string, weapon?: string) {
+function settle(s: Run, text: string | undefined, fx: Fx, got: { items?: string[]; weapon?: string; detector?: string } = {}) {
+  const { items = [], weapon, detector } = got;
   const real = apply(s, fx);
-  if (item) s.bag.push(item);
+  s.bag.push(...items);
   if (weapon && !s.weapons.includes(weapon)) {
     s.weapons.push(weapon);
     // новое оружие сильнее — сразу в руку; поменять можно в инвентаре
     if (power(weapon) > power(s.weapon)) s.weapon = weapon;
   }
+  if (detector && !s.detectors.includes(detector)) {
+    s.detectors.push(detector);
+    if (getDetector(detector).zone > getDetector(s.detector).zone) s.detector = detector;
+  }
   if (text) {
-    s.result = { text, fx: real, item, weapon };
+    s.result = { text, fx: real, items, weapon, detector };
     s.phase = "result";
   } else if (s.health <= 0) die(s, currentCard(s).type);
   else draw(s);
@@ -220,15 +231,30 @@ export function choose(state: Run, side: Side): Run {
   } else if (c.roll) {
     let k = roll(s) * c.roll.reduce((n, o) => n + o.w, 0);
     const o = c.roll.find((x) => (k -= x.w) < 0) || c.roll[0];
-    settle(s, o.text, o.fx || {}, o.item, o.weapon);
-  } else settle(s, c.text, c.fx || {}, c.item, c.weapon);
+    settle(s, o.text, o.fx || {}, gets(o));
+  } else settle(s, c.text, c.fx || {}, gets(c));
   return s;
 }
 
+const gets = (o: Outcome) => ({ items: o.item ? [o.item] : [], weapon: o.weapon, detector: o.detector });
 const power = (id: string) => getWeapon(id).dmg[0] + getWeapon(id).dmg[1];
 
 export const worth = (id: string) => PRICE[getItem(id)?.rarity || 1];
 export const tierOf = (s: Run) => currentCard(s).tier || 1;
+
+/** шансы редкостей для этой аномалии с этим детектором */
+export function odds(tier: 1 | 2 | 3, detector: string): [Rarity, number][] {
+  const d = getDetector(detector);
+  return (Object.entries(RARITY[tier]).map(([r, w]) => [Number(r), w]) as [Rarity, number][])
+    .filter(([r]) => r <= d.maxRarity)
+    .map(([r, w]) => [r, w * (d.boost?.[r] ?? 1)]);
+}
+function catchItem(s: Run, tier: 1 | 2 | 3): string {
+  const w = odds(tier, s.detector);
+  let k = roll(s) * w.reduce((n, [, x]) => n + x, 0);
+  const rarity = (w.find(([, x]) => (k -= x) < 0) || w[0])[0];
+  return pick(s, ITEMS.filter((i) => i.rarity === rarity)).id;
+}
 
 /** итог мини-игры: вытащил, аномалия лопнула или Карлос сам отпустил */
 export function finishAnomaly(state: Run, how: "won" | "burst" | "left"): Run {
@@ -236,13 +262,17 @@ export function finishAnomaly(state: Run, how: "won" | "burst" | "left"): Run {
   const s = clone(state);
   const tier = tierOf(s);
   if (how === "won") {
-    const w = RARITY[tier];
-    let k = roll(s) * Object.values(w).reduce((n, x) => n + x, 0);
-    const rarity = Number(Object.entries(w).find(([, x]) => (k -= x) < 0)?.[0] || 1);
-    const item = pick(s, ITEMS.filter((i) => i.rarity === rarity));
-    settle(s, "Чпок! Вещичка у Карлоса, а аномалия делает вид, что ничего не случилось.", {}, item.id);
-  } else if (how === "burst") settle(s, "Аномалия хлопнула, и Карлоса отбросило в кусты. Кусты тоже были не рады.", { health: -BURST[tier] });
-  else settle(s, "Карлос осторожно вытащил руку. Пальцы на месте, все пять. Или сколько их было.", {});
+    const d = getDetector(s.detector);
+    const items = [catchItem(s, tier)];
+    if (roll(s) < d.twin) items.push(catchItem(s, tier));
+    settle(
+      s,
+      items.length > 1 ? "Чпок-чпок! Из аномалии вылетели сразу две вещички. Вещичкометр довольно гудит." : "Чпок! Вещичка у Карлоса, а аномалия делает вид, что ничего не случилось.",
+      {},
+      { items },
+    );
+  } else if (how === "burst") settle(s, "Сигнал пропал, аномалия захлопнулась, и Карлоса отбросило в кусты. Кусты тоже были не рады.", { health: -BURST[tier] });
+  else settle(s, "Карлос выключил детектор и отошёл на цыпочках. Аномалия сделала вид, что не заметила.", {});
   return s;
 }
 
@@ -280,7 +310,7 @@ export function finishFight(state: Run): Run {
   }
   const d = enemy.drop;
   const weapon = d && !s.weapons.includes(d.weapon) && roll(s) < d.chance ? d.weapon : undefined;
-  settle(s, weapon ? `${enemy.won} Среди них — ${getWeapon(weapon).name.toLowerCase()}!` : enemy.won || "Карлос победил.", { coins: enemy.loot || 0 }, undefined, weapon);
+  settle(s, weapon ? `${enemy.won} Среди них — ${getWeapon(weapon).name.toLowerCase()}!` : enemy.won || "Карлос победил.", { coins: enemy.loot || 0 }, { weapon });
   return s;
 }
 
@@ -288,6 +318,12 @@ export function finishFight(state: Run): Run {
 export function equip(state: Run, id: string): Run {
   if (state.phase === "fight" || !state.weapons.includes(id) || state.weapon === id) return state;
   return { ...state, weapon: id };
+}
+
+/** взять другой детектор; пока идёт охота на вещичку — нельзя */
+export function equipDetector(state: Run, id: string): Run {
+  if (state.phase === "anomaly" || !state.detectors.includes(id) || state.detector === id) return state;
+  return { ...state, detector: id };
 }
 
 /** после «что случилось» */

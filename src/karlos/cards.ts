@@ -13,10 +13,14 @@
      set / unset — завести или снять метку (для поручений)
      item    — id вещички, которая попадёт в инвентарь
      weapon  — id оружия, которое достанется Карлосу (src/karlos/gear.ts)
+     detector — id детектора, который достанется (src/karlos/detectors.ts)
      go      — "fight", "anomaly", "sell-all", "sell-best"
    if / ifNot — показывать, только если метка есть / нет
    needBag — только если есть находки
    noWeapon — только если такого оружия ещё нет
+   noDetector — только если такого детектора ещё нет
+   often   — во сколько раз чаще выпадает
+   Оружие и детекторы продают, только когда на них хватает монет.
    once    — один раз за жизнь
    urgent  — ждёт игрока: выпадет первой, как только подойдёт место
    Развилка между местами («travel») собирается сама — см. engine.ts.
@@ -34,6 +38,7 @@ export interface Outcome {
   text?: string;
   item?: string;
   weapon?: string;
+  detector?: string;
 }
 export interface Choice extends Outcome {
   label: string;
@@ -64,6 +69,9 @@ export interface Card {
   ifNot?: string;
   needBag?: boolean;
   noWeapon?: string;
+  noDetector?: string;
+  /** во сколько раз чаще других карточек своего вида; обычно 1 */
+  often?: number;
   once?: boolean;
   urgent?: boolean;
   /** враг: здоровье, урон от и до, монеты за победу, чего боится и что его не берёт */
@@ -232,6 +240,24 @@ const NPCS: Omit<Card, "type">[] = [
     right: { label: "Купить топор", fx: { coins: -14 }, weapon: "axe", text: "Дусоч зажмурился, сунул руку в чемодан и вытащил топор. Чемодан обиделся." },
   },
   {
+    id: "dusoch-zvonar", ...DUSOCH, places: ["kruzhye", "rynok"], noDetector: "zvonar", often: 4,
+    text: "— С Пищалкой ходишь? Смело. Возьми Звонаря, он чует редкие вещички. Восемь монет — и звон по утрам бесплатно.",
+    left: { label: "Мне и так звонко" },
+    right: { label: "Купить Звонаря", fx: { coins: -8 }, detector: "zvonar", text: "Звонарь тренькнул в знак знакомства. Дусоч облегчённо закрыл чемодан." },
+  },
+  {
+    id: "raduch-chuyka", ...RADUCH, places: ["mistikorp", "mys", "hrebet", "amorantikum", "pitychiy-les", "bezdna-hu"], noDetector: "chuyka", often: 4,
+    text: "— Это Чуйка. Спит, пока рядом нет ничего стоящего. Шестнадцать монет, и не вздумай её будить по пустякам.",
+    left: { label: "Пусть спит" },
+    right: { label: "Взять Чуйку", fx: { coins: -16 }, detector: "chuyka", text: "Чуйка приоткрыла один глаз, оценила Карлоса и уснула обратно. Кажется, одобрила." },
+  },
+  {
+    id: "raduch-veshichkometr", ...RADUCH, places: ["mistikorp", "mys", "hrebet", "amorantikum", "bezdna-hu"], noDetector: "veshichkometr", often: 4,
+    text: "— Вещичкометр. Моя лучшая работа, ловит даже легендарные вещички. Тридцать монет. И нет, я не торгуюсь.",
+    left: { label: "Дороговато", text: "— Дёшево не бывает хорошо, — пожал плечами Радуч." },
+    right: { label: "Купить", fx: { coins: -30 }, detector: "veshichkometr", text: "Сфера ожила и закрутилась. Радуч попрощался с ней чуть теплее, чем с Карлосом." },
+  },
+  {
     id: "listopun", name: "Листопун", doodle: "leaves", places: ["pitychiy-les", "holmy", "zagorye", "yagodnyy"], once: true,
     text: "Листопун сидит поперёк тропы и плачет: увидел, как одна улитка подождала другую.",
     left: { label: "Обойти", fx: { stamina: -1 }, text: "Пришлось лезть через кусты. Сзади растроганно всхлипнули." },
@@ -298,7 +324,7 @@ const ENEMIES: Omit<Card, "type">[] = [
 
 /* ---------- аномалии ---------- */
 const PASS = { label: "Пройти мимо" };
-const REACH = { label: "Сунуть руку", go: "anomaly" as const };
+const REACH = { label: "Достать детектор", go: "anomaly" as const };
 
 const ANOMALIES: Omit<Card, "type">[] = [
   {
