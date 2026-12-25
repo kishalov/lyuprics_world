@@ -1,6 +1,7 @@
 /* 1000 жизней Карлоса — сохранение в браузере: текущая жизнь (на любой карточке) и рекорды */
 
 import { getCard } from "./cards";
+import { FIRST_DETECTOR } from "./detectors";
 import type { Run } from "./engine";
 import { FIRST_WEAPON } from "./gear";
 
@@ -25,8 +26,8 @@ export function loadKarlos(): KarlosSave {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null");
     if (!raw || typeof raw !== "object") return EMPTY_KARLOS;
     const s: KarlosSave = { ...EMPTY_KARLOS, ...raw, v: VERSION };
-    // жизни, начатые до появления оружия, получают ржавый меч
-    if (s.run) s.run = { ...s.run, weapons: s.run.weapons || [FIRST_WEAPON], weapon: s.run.weapon || FIRST_WEAPON, fight: s.run.fight || null };
+    // жизни, начатые до появления оружия и детекторов, получают ржавый меч и Пищалку
+    if (s.run) s.run = { ...s.run, detectors: s.run.detectors || [FIRST_DETECTOR], detector: s.run.detector || FIRST_DETECTOR, result: s.run.result && { ...s.run.result, items: s.run.result.items || [] }, weapons: s.run.weapons || [FIRST_WEAPON], weapon: s.run.weapon || FIRST_WEAPON, fight: s.run.fight || null };
     // карточку могли убрать или переименовать — тогда жизнь начинается заново
     const ok = raw.v === VERSION && s.run && (s.run.card === "travel" ? s.run.ways : getCard(s.run.card));
     return ok ? s : { ...s, run: null, life: s.run?.life || s.life };

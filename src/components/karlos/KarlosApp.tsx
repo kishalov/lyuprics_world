@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { getItem } from "@/game/items";
 import type { Card, CardType, Fx, Side, Stat } from "@/karlos/cards";
-import { blow, canChoose, choose, currentCard, equip, finishAnomaly, finishFight, LIVES, MAX, newLife, next, tierOf, touches, worth, type Run } from "@/karlos/engine";
+import { blow, canChoose, choose, currentCard, equip, equipDetector, finishAnomaly, finishFight, LIVES, MAX, newLife, next, tierOf, touches, worth, type Run } from "@/karlos/engine";
+import { detectorPic, getDetector } from "@/karlos/detectors";
 import { getWeapon, HITS } from "@/karlos/gear";
 import { getPlace } from "@/karlos/places";
 import { EMPTY_KARLOS, keep, loadKarlos, writeKarlos, type KarlosSave } from "@/karlos/save";
@@ -64,11 +65,21 @@ function StatIcon({ stat, value, hint, delta }: { stat: (typeof STATS)[number]; 
 }
 
 function CardFace({ card, run }: { card: Card; run: Run }) {
-  const item = run.phase === "result" && run.result?.item ? getItem(run.result.item) : undefined;
-  if (item)
+  const got = run.phase === "result" ? run.result : null;
+  const items = (got?.items || []).flatMap((id) => getItem(id) || []);
+  if (items.length)
+    return (
+      <div className={`kar-pic kar-found${items.length > 1 ? " two" : ""}`}>
+        {items.map((it, i) => (
+          <ItemGlyph key={`${it.id}${i}`} item={it} size={190} />
+        ))}
+      </div>
+    );
+  if (got?.detector)
     return (
       <div className="kar-pic kar-found">
-        <ItemGlyph item={item} size={190} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={detectorPic(got.detector)} alt="" draggable={false} />
       </div>
     );
   if (run.phase === "result" && run.result?.weapon)
@@ -282,11 +293,15 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
   const card = currentCard(run);
   const type = TYPES[card.type];
   const result = run.phase === "result" ? run.result : null;
-  const found = result?.item ? getItem(result.item) : undefined;
+  const found = (result?.items || []).flatMap((id) => getItem(id) || []);
   const armed = result?.weapon ? getWeapon(result.weapon) : undefined;
+  const device = result?.detector ? getDetector(result.detector) : undefined;
+  const title = found.length ? found.map((x) => x.name).join(" и ") : armed?.name || device?.name || card.name;
   // что написать под названием: у врага — с кем придётся иметь дело
-  const under = found
-    ? `стоит ${coins(worth(found.id))}`
+  const under = found.length
+    ? `${found.length > 1 ? "стоят" : "стоит"} ${coins(found.reduce((n, x) => n + worth(x.id), 0))}`
+    : device
+      ? `${device.grade.toLowerCase()} детектор`
     : armed
       ? `урон ${armed.dmg[0]}–${armed.dmg[1]}, ${HITS[armed.hit].name}`
       : card.type === "enemy" && !result
@@ -335,7 +350,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
             </button>
           </div>
         ) : run.phase === "anomaly" ? (
-          <AnomalyGame key={run.step} tier={tierOf(run)} onEnd={(how) => setRun(finishAnomaly(run, how))} />
+          <AnomalyGame key={run.step} tier={tierOf(run)} detector={getDetector(run.detector)} paused={bag} onEnd={(how) => setRun(finishAnomaly(run, how))} />
         ) : run.phase === "fight" ? (
           <FightGame run={run} card={card} paused={bag} face={<CardFace card={card} run={run} />} onBlow={() => setRun(blow(run))} onEnd={() => setRun(finishFight(run))} />
         ) : (
@@ -357,7 +372,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
               >
                 <CardFace card={card} run={run} />
                 <div className="kar-name">
-                  <b>{found ? found.name : armed ? armed.name : card.name}</b>
+                  <b>{title}</b>
                   <small>{under}</small>
                 </div>
                 {lean && run.phase === "card" && <div className={`kar-lean ${lean}`}>{card[lean].label}</div>}
@@ -389,7 +404,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
           </>
         )}
 
-        {bag && <Inventory run={run} info={info} onEquip={(id) => setRun(equip(run, id))} onClose={() => setBag(false)} />}
+        {bag && <Inventory run={run} info={info} onEquip={(id) => setRun(equip(run, id))} onDetector={(id) => setRun(equipDetector(run, id))} onClose={() => setBag(false)} />}
       </div>
     </div>
   );

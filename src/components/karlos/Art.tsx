@@ -32,10 +32,6 @@ const Swirl = ({ c }: { c: [string, string, string] }) => (
   </g>
 );
 
-export function AnomalyShape() {
-  return <Swirl c={["#b79be8", "#8b5cf6", "#3b2f4d"]} />;
-}
-
 export default function Art({ kind }: { kind: Doodle }) {
   return (
     <svg className={`kar-art kar-art-${kind}`} viewBox="0 0 300 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
