@@ -11,14 +11,18 @@
      roll    — вместо fx/text: один случайный исход из списка (w — вес);
                fx рядом с roll — только цена: без стольких монет выбор закрыт
      set / unset — завести или снять метку (для поручений)
-     item    — id вещички, которая попадёт в рюкзак
+     item    — id вещички, которая попадёт в инвентарь
+     weapon  — id оружия, которое достанется Карлосу (src/karlos/gear.ts)
      go      — "fight", "anomaly", "sell-all", "sell-best"
    if / ifNot — показывать, только если метка есть / нет
-   needBag — только если в рюкзаке что-то лежит
+   needBag — только если есть находки
+   noWeapon — только если такого оружия ещё нет
    once    — один раз за жизнь
    urgent  — ждёт игрока: выпадет первой, как только подойдёт место
    Развилка между местами («travel») собирается сама — см. engine.ts.
    ===================================================================== */
+
+import type { Hit } from "./gear";
 
 export type CardType = "npc" | "enemy" | "anomaly" | "path";
 export type Stat = "health" | "stamina" | "coins";
@@ -29,6 +33,7 @@ export interface Outcome {
   fx?: Fx;
   text?: string;
   item?: string;
+  weapon?: string;
 }
 export interface Choice extends Outcome {
   label: string;
@@ -58,11 +63,19 @@ export interface Card {
   if?: string;
   ifNot?: string;
   needBag?: boolean;
+  noWeapon?: string;
   once?: boolean;
   urgent?: boolean;
-  /** враг: сколько здоровья может отнять и сколько монет при нём */
-  power?: number;
+  /** враг: здоровье, урон от и до, монеты за победу, чего боится и что его не берёт */
+  hp?: number;
+  dmg?: [number, number];
   loot?: number;
+  weak?: Hit;
+  tough?: Hit;
+  /** оружие, которое может достаться за победу, и шанс 0…1 */
+  drop?: { weapon: string; chance: number };
+  /** что случилось после победы */
+  won?: string;
   /** аномалия: 1 — тихая, 3 — самая опасная и щедрая */
   tier?: 1 | 2 | 3;
 }
@@ -207,6 +220,18 @@ const NPCS: Omit<Card, "type">[] = [
     right: { label: "Взяться", fx: { stamina: -2, coins: 6 }, text: "Чемодан рычал всю дорогу, но донёсся. Дусоч расплатился." },
   },
   {
+    id: "smith-spear", name: "Торговец железом", pic: "/map/rynok.webp", fit: "contain", places: ["rynok", "kruzhye"], noWeapon: "spear",
+    text: "— Твоим мечом только масло мазать. Бери копьё! Восемь монет, и острый конец уже в подарок.",
+    left: { label: "Меч мне дорог" },
+    right: { label: "Купить копьё", fx: { coins: -8 }, weapon: "spear", text: "Торговец показал, каким концом вперёд. На всякий случай дважды." },
+  },
+  {
+    id: "dusoch-axe", ...DUSOCH, places: ["kruzhye", "rynok"], noWeapon: "axe",
+    text: "— Есть топор. Лежал в том самом чемодане, который рычит. Отдам за четырнадцать монет, лишь бы больше туда не лазить.",
+    left: { label: "Не рискну" },
+    right: { label: "Купить топор", fx: { coins: -14 }, weapon: "axe", text: "Дусоч зажмурился, сунул руку в чемодан и вытащил топор. Чемодан обиделся." },
+  },
+  {
     id: "listopun", name: "Листопун", doodle: "leaves", places: ["pitychiy-les", "holmy", "zagorye", "yagodnyy"], once: true,
     text: "Листопун сидит поперёк тропы и плачет: увидел, как одна улитка подождала другую.",
     left: { label: "Обойти", fx: { stamina: -1 }, text: "Пришлось лезть через кусты. Сзади растроганно всхлипнули." },
@@ -239,33 +264,33 @@ const NPCS: Omit<Card, "type">[] = [
 ];
 
 /* ---------- враги ----------
-   Бой пока временный: см. fight.ts */
+   Правила боя — fight.ts */
 const RUN = (label: string) => ({ label, fx: { stamina: -2 } });
 const FIGHT = (label = "В бой") => ({ label, go: "fight" as const });
 
 const ENEMIES: Omit<Card, "type">[] = [
   {
-    id: "krapivnik", name: "Крапивник", doodle: "nettle", power: 2, loot: 3, places: ["kruzhye", "rynok", "holmy", "zagorye", "yagodnyy"],
+    id: "krapivnik", name: "Крапивник", doodle: "nettle", hp: 4, dmg: [1, 1], loot: 3, weak: "cut", won: "Крапивник бросил монеты и нырнул обратно в заросли. Чесаться Карлос будет ещё неделю.", places: ["kruzhye", "rynok", "holmy", "zagorye", "yagodnyy"],
     text: "Крапивник вынырнул из зарослей и принюхался к рюкзаку. Пироги они воруют из поколения в поколение.",
     left: RUN("Убежать"), right: FIGHT(),
   },
   {
-    id: "zukop", name: "Зукоп", doodle: "burrow", power: 2, loot: 4, places: ["pitychiy-les", "hrebet", "shepchushchee", "barhonda"],
+    id: "zukop", name: "Зукоп", doodle: "burrow", hp: 5, dmg: [1, 1], loot: 4, weak: "heavy", won: "Зукоп признал, что крыша и так была старая, доплатил за беспокойство и ушёл под землю.", places: ["pitychiy-les", "hrebet", "shepchushchee", "barhonda"],
     text: "Земля под ногами просела: Карлос наступил на крышу чужой норы. Зукоп вылез посмотреть, кто теперь будет её чинить.",
     left: RUN("Убежать"), right: FIGHT(),
   },
   {
-    id: "putin", name: "Путинь", doodle: "thicket", power: 3, loot: 4, places: ["ovrazhnaya-loshchina", "pitychiy-les"],
+    id: "putin", name: "Путинь", doodle: "thicket", hp: 5, dmg: [1, 2], loot: 4, weak: "pierce", won: "Путинь фыркнул и посторонился. На тропе остались чьи-то монеты. Кажется, прошлого гостя.", places: ["ovrazhnaya-loshchina", "pitychiy-les"],
     text: "Из кустов вышел путинь, зарычал и загородил дорогу. Путини не любят случайных гостей.",
     left: RUN("Отступить"), right: FIGHT(),
   },
   {
-    id: "zver", name: "Дикий зверь", doodle: "thicket", power: 3, loot: 5, places: ["pitychiy-les", "hrebet", "barhonda", "zagorye", "mys", "shepchushchee"],
+    id: "zver", name: "Дикий зверь", doodle: "thicket", hp: 7, dmg: [1, 2], loot: 6, weak: "pierce", won: "Глаза моргнули, попятились и погасли. Там, где они светились, нашлись монеты.", places: ["pitychiy-les", "hrebet", "barhonda", "zagorye", "mys", "shepchushchee"],
     text: "Два глаза смотрят из темноты, не мигая. По хрусту веток ясно, что к глазам прилагается всё остальное.",
     left: RUN("Пятиться"), right: FIGHT(),
   },
   {
-    id: "mutant", name: "Искажённый зверь", doodle: "mutant", power: 4, loot: 9, places: ["bezdna-hu", "mistikorp", "ovrazhnaya-loshchina", "amorantikum"],
+    id: "mutant", name: "Искажённый зверь", doodle: "mutant", hp: 10, dmg: [1, 3], loot: 12, weak: "heavy", tough: "cut", drop: { weapon: "crystal-blade", chance: 0.4 }, won: "Зверь закрыл глаза по одному и растворился в тумане. На земле блестят монеты.", places: ["bezdna-hu", "mistikorp", "ovrazhnaya-loshchina", "amorantikum"],
     text: "Когда-то это был обычный зверь, но искажённый эфир добавил ему глаз. Все они нашли Карлоса.",
     left: RUN("Бежать без оглядки"), right: FIGHT(),
   },
@@ -308,6 +333,18 @@ const PATHS: Omit<Card, "type">[] = [
         { w: 1, fx: { stamina: 3, coins: -2 }, text: "Выспался отлично. Монет, правда, к утру стало меньше, а вокруг полно чьих-то следов." },
       ],
     },
+  },
+  {
+    id: "club", name: "Крепкая коряга", doodle: "thicket", places: ["pitychiy-les", "ovrazhnaya-loshchina", "holmy"], noWeapon: "club",
+    text: "Поперёк тропы лежит коряга. Если отломить лишнее, выйдет неплохая дубина.",
+    left: { label: "Перешагнуть" },
+    right: { label: "Сделать дубину", fx: { stamina: -1 }, weapon: "club", text: "Лишнего оказалось много, но дубина получилась на славу." },
+  },
+  {
+    id: "hammer", name: "Молот в стене", places: ["mistikorp", "amorantikum"], pic: "/map/mistikorp.webp", fit: "contain", noWeapon: "hammer",
+    text: "Из стены торчит рукоять молота. Кто-то давным-давно ударил и не смог забрать.",
+    left: { label: "Не трогать" },
+    right: { label: "Вытащить", fx: { stamina: -3 }, weapon: "hammer", text: "На третий раз стена сдалась. Молот тяжёлый, и это его лучшее качество." },
   },
   {
     id: "stream", name: "Ручей", ...map("holmy"),

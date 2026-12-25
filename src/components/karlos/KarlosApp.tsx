@@ -5,12 +5,16 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { getItem } from "@/game/items";
 import type { Card, CardType, Fx, Side, Stat } from "@/karlos/cards";
-import { canChoose, choose, currentCard, finishAnomaly, LIVES, MAX, newLife, next, tierOf, touches, worth, type Run } from "@/karlos/engine";
+import { blow, canChoose, choose, currentCard, equip, finishAnomaly, finishFight, LIVES, MAX, newLife, next, tierOf, touches, worth, type Run } from "@/karlos/engine";
+import { getWeapon, HITS } from "@/karlos/gear";
 import { getPlace } from "@/karlos/places";
 import { EMPTY_KARLOS, keep, loadKarlos, writeKarlos, type KarlosSave } from "@/karlos/save";
 import ItemGlyph from "../game/ItemGlyph";
 import AnomalyGame from "./AnomalyGame";
 import Art from "./Art";
+import FightGame from "./FightGame";
+import GearIcon from "./GearIcon";
+import Inventory, { type ItemInfo } from "./Inventory";
 import "../game/game.css";
 import "./karlos.css";
 
@@ -67,6 +71,12 @@ function CardFace({ card, run }: { card: Card; run: Run }) {
         <ItemGlyph item={item} size={190} />
       </div>
     );
+  if (run.phase === "result" && run.result?.weapon)
+    return (
+      <div className="kar-pic kar-found">
+        <GearIcon id={run.result.weapon} size={190} />
+      </div>
+    );
   if (run.ways)
     return (
       <div className="kar-pic kar-ways">
@@ -86,7 +96,7 @@ function CardFace({ card, run }: { card: Card; run: Run }) {
   return <div className="kar-pic">{card.doodle && <Art kind={card.doodle} />}</div>;
 }
 
-export default function KarlosApp() {
+export default function KarlosApp({ info }: { info: ItemInfo }) {
   const [save, setSave] = useState<KarlosSave>(EMPTY_KARLOS);
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -154,7 +164,7 @@ export default function KarlosApp() {
       const c = r.phase === "card" ? currentCard(r)[side] : null;
       // карточка остаётся на столе, если на ней сейчас покажут, что случилось
       const after = r.phase === "card" ? choose(r, side) : next(r);
-      const stays = !!c && after.phase === "result";
+      const stays = !!c && (after.phase === "result" || after.phase === "fight");
       place(stays ? 0 : (side === "left" ? -1 : 1) * Math.max(420, window.innerWidth * 0.7), true);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(
@@ -273,23 +283,33 @@ export default function KarlosApp() {
   const type = TYPES[card.type];
   const result = run.phase === "result" ? run.result : null;
   const found = result?.item ? getItem(result.item) : undefined;
+  const armed = result?.weapon ? getWeapon(result.weapon) : undefined;
+  // что написать под названием: у врага — с кем придётся иметь дело
+  const under = found
+    ? `стоит ${coins(worth(found.id))}`
+    : armed
+      ? `урон ${armed.dmg[0]}–${armed.dmg[1]}, ${HITS[armed.hit].name}`
+      : card.type === "enemy" && !result
+        ? [`здоровье ${card.hp}`, `урон ${card.dmg?.[0] === card.dmg?.[1] ? card.dmg?.[0] : card.dmg?.join("–")}`, card.weak && HITS[card.weak].weak].filter(Boolean).join(", ")
+        : type.name;
+  const struck = run.phase === "fight" && run.fight?.last?.who === "enemy" ? run.fight.last : null;
   const hints = lean && run.phase === "card" ? touches(card[lean]) : [];
-  const fx: Fx = result?.fx || {};
+  const fx: Fx = result?.fx || (struck?.dmg ? { health: -struck.dmg } : {});
   const ended = run.phase === "dead" || run.phase === "over";
 
   return (
     <div className="game">
-      <div className="kar-stage" ref={stage}>
+      <div className={`kar-stage${struck?.dmg ? " struck" : ""}`} ref={stage}>
         <div className="kar-hud">
           <button type="button" className="kar-ico" onClick={() => { setBag(false); setPlaying(false); }} aria-label="Выйти из игры">
             <svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18" /></svg>
           </button>
           <div className="kar-stats">
             {STATS.map((s) => (
-              <StatIcon key={s.id} stat={s} value={run[s.id]} hint={hints.includes(s.id)} delta={fx[s.id]} />
+              <StatIcon key={`${s.id}${struck && s.id === "health" ? run.fight?.n : ""}`} stat={s} value={run[s.id]} hint={hints.includes(s.id)} delta={fx[s.id]} />
             ))}
           </div>
-          <button type="button" className="kar-ico" onClick={() => setBag((v) => !v)} aria-label={`Рюкзак, вещичек: ${run.bag.length}`} aria-expanded={bag}>
+          <button type="button" className="kar-ico" onClick={() => setBag((v) => !v)} aria-label={`Инвентарь, находок: ${run.bag.length}`} aria-expanded={bag}>
             <svg viewBox="0 0 24 24"><path d="M5 10 Q5 5 12 5 Q19 5 19 10 V20 H5 Z M9 5 V3 H15 V5 M8 14 H16 V20 M8 14 V20" /></svg>
             {run.bag.length > 0 && <i>{run.bag.length}</i>}
           </button>
@@ -308,7 +328,7 @@ export default function KarlosApp() {
             <ul>
               <li><b>{run.days}</b> {forms(run.days, "день", "дня", "дней")} в пути</li>
               <li><b>{run.visited.length}</b> {forms(run.visited.length, "место", "места", "мест")} на карте</li>
-              <li><b>{run.bag.length}</b> {forms(run.bag.length, "вещичка", "вещички", "вещичек")} в рюкзаке</li>
+              <li><b>{run.bag.length}</b> {forms(run.bag.length, "вещичка", "вещички", "вещичек")} в инвентаре</li>
             </ul>
             <button type="button" className="game-btn primary kar-go" onClick={again}>
               {run.phase === "over" ? "Начать с первой" : `Жизнь № ${run.life + 1}`}
@@ -316,6 +336,8 @@ export default function KarlosApp() {
           </div>
         ) : run.phase === "anomaly" ? (
           <AnomalyGame key={run.step} tier={tierOf(run)} onEnd={(how) => setRun(finishAnomaly(run, how))} />
+        ) : run.phase === "fight" ? (
+          <FightGame run={run} card={card} paused={bag} face={<CardFace card={card} run={run} />} onBlow={() => setRun(blow(run))} onEnd={() => setRun(finishFight(run))} />
         ) : (
           <>
             <div className="kar-text" aria-live="polite">
@@ -335,8 +357,8 @@ export default function KarlosApp() {
               >
                 <CardFace card={card} run={run} />
                 <div className="kar-name">
-                  <b>{found ? found.name : card.name}</b>
-                  <small>{found ? `стоит ${coins(worth(found.id))}` : type.name}</small>
+                  <b>{found ? found.name : armed ? armed.name : card.name}</b>
+                  <small>{under}</small>
                 </div>
                 {lean && run.phase === "card" && <div className={`kar-lean ${lean}`}>{card[lean].label}</div>}
               </div>
@@ -367,32 +389,7 @@ export default function KarlosApp() {
           </>
         )}
 
-        {bag && (
-          <div className="kar-bag" onClick={(e) => e.target === e.currentTarget && setBag(false)}>
-            <div>
-              <h2>Рюкзак</h2>
-              {run.bag.length ? (
-                <ul>
-                  {run.bag.map((id, i) => {
-                    const it = getItem(id);
-                    return it ? (
-                      <li key={`${id}${i}`}>
-                        <ItemGlyph item={it} size={52} />
-                        <b>{it.name}</b>
-                        <span>{coins(worth(id))}</span>
-                      </li>
-                    ) : null;
-                  })}
-                </ul>
-              ) : (
-                <p>Пока пусто. Вещички прячутся в аномалиях.</p>
-              )}
-              {run.flags.includes("parcel") && <p>Пузырёк для Люпи: ждёт на Питучих холмах.</p>}
-              {run.flags.includes("flower") && <p>Перелив для Корешок: она бывает в Питучем лесу и на Рынке.</p>}
-              <button type="button" className="game-btn" onClick={() => setBag(false)}>Закрыть</button>
-            </div>
-          </div>
-        )}
+        {bag && <Inventory run={run} info={info} onEquip={(id) => setRun(equip(run, id))} onClose={() => setBag(false)} />}
       </div>
     </div>
   );

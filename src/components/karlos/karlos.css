@@ -94,12 +94,49 @@
 .kar-end li { display: flex; flex-direction: column; align-items: center; max-width: 90px; font-size: 13.5px; line-height: 1.25; color: var(--ink2); }
 .kar-end li b { font-family: var(--hand); font-weight: 400; font-size: 38px; line-height: 1.1; color: var(--ink); }
 .kar-bag { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: rgba(28, 25, 23, .4); }
-.kar-bag > div { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(380px, 100%); max-height: 100%; padding: 20px; overflow: auto; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; }
-.kar-bag p { margin: 0; text-align: center; font-size: 15px; line-height: 1.4; }
-.kar-bag ul { list-style: none; width: 100%; margin: 0; padding: 0; }
-.kar-bag li { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 15px; }
-.kar-bag li b { flex: 1; }
-.kar-bag li span { font-size: 13.5px; color: var(--ink2); }
+.kar-inv { display: flex; flex-direction: column; gap: 14px; width: min(420px, 100%); max-height: 100%; padding: 16px 18px 20px; overflow: auto; outline: none; background: var(--card); border: var(--line) solid var(--ink); border-radius: 24px; }
+.kar-inv-head { display: flex; align-items: center; justify-content: space-between; }
+.kar-inv-tabs { display: flex; gap: 6px; }
+.kar-inv-tabs button { flex: 1 1 auto; min-height: 44px; padding: 4px 10px 6px; cursor: pointer; font-family: var(--hand); font-size: 16px; line-height: 1.05; color: var(--ink); background: #f1ebdc; border: 2px solid var(--ink); border-radius: 14px; }
+.kar-inv-tabs button:hover { background: #fdf3c8; }
+.kar-inv-tabs button.on { background: var(--accent2); }
+.kar-slots { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.kar-slot { position: relative; display: grid; place-items: center; aspect-ratio: 1; min-width: 0; padding: 0; color: var(--ink); background: #f1ebdc; border: 2px solid #cfc5b3; border-radius: 14px; }
+button.kar-slot { cursor: pointer; background: #fffdf6; border-color: var(--ink); }
+button.kar-slot:hover { background: #fdf3c8; }
+button.kar-slot.picked { background: #fdf3c8; box-shadow: 0 0 0 3px var(--accent); }
+.kar-slot > svg, .kar-slot > img { width: 74%; height: 74%; }
+.kar-slot b { position: absolute; right: 5px; bottom: 3px; font-size: 13px; font-weight: 800; line-height: 1.1; }
+.kar-slot i { position: absolute; left: 50%; bottom: -7px; translate: -50% 0; padding: 1px 7px 3px; font-style: normal; font-size: 11px; font-weight: 800; line-height: 1.1; white-space: nowrap; background: #bfe08e; border: 2px solid var(--ink); border-radius: 999px; }
+.kar-inv-about { min-height: 142px; padding-top: 2px; font-size: 14.5px; line-height: 1.45; }
+.kar-inv-about h3 { margin: 0 0 2px; font-family: var(--hand); font-weight: 400; font-size: 23px; line-height: 1.1; }
+.kar-inv-about p { margin: 0 0 8px; }
+.kar-inv-about a { color: inherit; font-weight: 700; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.kar-inv-facts { font-weight: 700; }
+.kar-inv-state { font-weight: 700; color: #3f7a35; }
+
+/* ---------- бой ---------- */
+.kar-foe { cursor: default; animation: none; --type: #f0907f; }
+.kar-foe.hurt { animation: karHurt .38s ease-out; }
+.kar-foe.lunge { animation: karLunge .42s ease-out; }
+.kar-foe.down { animation: karDown .9s ease-in .15s both; }
+@keyframes karHurt { 0% { filter: brightness(1.7); } 20% { transform: translateX(-13px) rotate(-3deg); } 50% { transform: translateX(10px) rotate(2deg); } 75% { transform: translateX(-5px); } }
+@keyframes karLunge { 35% { transform: translateY(20px) scale(1.08); } }
+@keyframes karDown { to { transform: translateY(50px) rotate(9deg); opacity: 0; } }
+.kar-hp { position: relative; width: 84%; height: 21px; margin-top: 4px; overflow: hidden; background: #fffdf6; border: 2px solid var(--ink); border-radius: 999px; }
+.kar-hp i { position: absolute; inset: 0 auto 0 0; background: #f6d55c; }
+.kar-hp span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12.5px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.kar-hit { position: absolute; left: 50%; top: 24%; z-index: 1; pointer-events: none; font-family: var(--hand); font-size: 58px; line-height: 1; color: #fff; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; animation: karHit .9s ease-out both; }
+.kar-hit.crit { font-size: 80px; color: var(--accent2); }
+.kar-hit.miss { font-size: 38px; }
+@keyframes karHit { 0% { opacity: 0; transform: translate(-50%, 24px) scale(.5); } 22% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 65% { opacity: 1; transform: translate(-50%, -8px); } 100% { opacity: 0; transform: translate(-50%, -38px); } }
+.kar-btns.kar-strike { grid-template-columns: minmax(0, 300px); gap: 7px; margin-top: 16px; }
+.kar-strike .game-btn { min-height: 56px; font-size: 22px; }
+.kar-strike .game-btn:disabled { opacity: 1; color: #756c61; background: #f1ebdc; cursor: default; }
+.kar-strike small { text-align: center; font-size: 13px; font-weight: 600; color: var(--ink2); }
+
+.kar-stage.struck { animation: karStruck .5s ease-out; }
+@keyframes karStruck { 0% { background-color: #f6b3a6; } }
 
 /* ---------- движение временных рисунков ---------- */
 .kar-swirl { animation: karSpin 14s linear infinite; }
@@ -122,6 +159,7 @@
   .kar-intro h2 { font-size: 29px; }
   .kar-text p { font-size: 16px; }
 }
+@media (max-height: 640px) and (orientation: portrait) { .kar-fight .kar-text { min-height: 64px; } }
 @media (max-width: 380px) { .kar-btns .game-btn { font-size: 16px; padding-inline: 8px; } }
 /* телефон лёжа: карточка справа, текст и кнопки слева */
 @media (max-height: 520px) and (orientation: landscape) {
@@ -131,11 +169,17 @@
   .kar-table, .kar-pull-card { grid-column: 2; grid-row: 1 / 5; }
   .kar-text, .kar-mood { min-height: 0; grid-row: 3; }
   .kar-btns { margin-top: 8px; grid-row: 4; }
+  /* инвентарь: слоты слева, описание справа */
+  .kar-inv { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 10px 20px; width: min(720px, 100%); }
+  .kar-inv-head, .kar-inv-tabs { grid-column: 1 / 3; }
+  .kar-inv-head h2 { font-size: 26px; }
   .kar-end { grid-column: 1 / 3; grid-row: 2 / 5; gap: 8px; }
   .kar-stage:has(.kar-end) .kar-where { display: none; }
   .kar-stage:has(.kar-end) .kar-hud { grid-column: 1 / 3; }
   .kar-end ul { margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .kar-swirl, .kar-eyes, .kar-spark, .kar-fire, .kar-tear, .kar-pull-card.angry, .kar-front, .kar-text p { animation: none; }
+  .kar-stage.struck, .kar-swirl, .kar-eyes, .kar-spark, .kar-fire, .kar-tear, .kar-pull-card.angry, .kar-front, .kar-text p { animation: none; }
+  .kar-foe.down { opacity: 0; }
+  .kar-hit { animation: none; transform: translateX(-50%); }
 }

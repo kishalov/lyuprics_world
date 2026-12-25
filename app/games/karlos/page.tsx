@@ -1,5 +1,7 @@
 import { SiteHeader } from "@/components/site/SiteNav";
 import KarlosApp from "@/components/karlos/KarlosApp";
+import { ITEMS } from "@/game/items";
+import { entryLead, entryUrl, getEntry } from "@/data/encyclopedia";
 import { pageMeta } from "@/lib/meta";
 
 export const metadata = pageMeta({
@@ -9,6 +11,13 @@ export const metadata = pageMeta({
 });
 
 export default function KarlosPage() {
+  // описания находок для инвентаря — из энциклопедии
+  const info = Object.fromEntries(
+    ITEMS.flatMap((it) => {
+      const e = getEntry(it.id);
+      return e ? [[it.id, { text: entryLead(e), url: entryUrl(e) }]] : [];
+    }),
+  );
   return (
     <div className="site">
       <SiteHeader active="games" />
@@ -17,7 +26,7 @@ export default function KarlosPage() {
           <h1>1000 жизней Карлоса</h1>
           <p>Приключение на карточках: каждый свайп решает, куда Карлос пойдёт и чем это для него кончится.</p>
         </div>
-        <KarlosApp />
+        <KarlosApp info={info} />
       </main>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { getCard } from "./cards";
 import type { Run } from "./engine";
+import { FIRST_WEAPON } from "./gear";
 
 const KEY = "lyupriki:karlos";
 /** формат Run поменялся — увеличьте: текущая жизнь начнётся заново, рекорды останутся */
@@ -13,7 +14,7 @@ export interface KarlosSave {
   /** какая жизнь следующая, если текущей нет */
   life: number;
   bestDays: number;
-  /** вещички, которые хоть раз побывали в рюкзаке */
+  /** вещички, которые хоть раз побывали в инвентаре */
   found: string[];
 }
 
@@ -24,6 +25,8 @@ export function loadKarlos(): KarlosSave {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null");
     if (!raw || typeof raw !== "object") return EMPTY_KARLOS;
     const s: KarlosSave = { ...EMPTY_KARLOS, ...raw, v: VERSION };
+    // жизни, начатые до появления оружия, получают ржавый меч
+    if (s.run) s.run = { ...s.run, weapons: s.run.weapons || [FIRST_WEAPON], weapon: s.run.weapon || FIRST_WEAPON, fight: s.run.fight || null };
     // карточку могли убрать или переименовать — тогда жизнь начинается заново
     const ok = raw.v === VERSION && s.run && (s.run.card === "travel" ? s.run.ways : getCard(s.run.card));
     return ok ? s : { ...s, run: null, life: s.run?.life || s.life };

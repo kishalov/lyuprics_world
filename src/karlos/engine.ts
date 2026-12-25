@@ -4,14 +4,15 @@
    возвращает новый, поэтому игру можно сохранить на любой карточке.
 
    Ход: карточка → свайп (choose) → «что случилось» (фаза result) или
-   мини-игра (фаза anomaly) → следующая карточка (next).
+   мини-игра (фаза anomaly) или бой (фаза fight) → следующая карточка (next).
    В каждом месте несколько событий, затем развилка на соседние места.
    ===================================================================== */
 
 import { ITEMS, getItem, type Rarity } from "@/game/items";
 import { nextRandom } from "@/semik/random";
 import { CARDS, ENDINGS, getCard, type Card, type CardType, type Choice, type Fx, type Side, type Stat } from "./cards";
-import { resolveFight } from "./fight";
+import { enemyBlow, heroBlow, newFight, type Fight } from "./fight";
+import { FIRST_WEAPON, getWeapon } from "./gear";
 import { getPlace, neighbours, START } from "./places";
 
 export const LIVES = 1000;
@@ -32,7 +33,7 @@ const RARITY: Record<1 | 2 | 3, Partial<Record<Rarity, number>>> = {
 /** сколько монет дают за вещичку */
 export const PRICE: Record<Rarity, number> = { 1: 2, 2: 4, 3: 7, 4: 12, 5: 25 };
 
-export type Phase = "card" | "result" | "anomaly" | "dead" | "over";
+export type Phase = "card" | "result" | "anomaly" | "fight" | "dead" | "over";
 
 export interface Run {
   /** какая по счёту жизнь, с 1 */
@@ -40,7 +41,12 @@ export interface Run {
   health: number;
   stamina: number;
   coins: number;
+  /** находки — id вещичек, одинаковые могут повторяться */
   bag: string[];
+  weapons: string[];
+  /** оружие в руке */
+  weapon: string;
+  fight: Fight | null;
   flags: string[];
   used: string[];
   recent: string[];
@@ -54,7 +60,7 @@ export interface Run {
   /** для развилки: куда ведут левая и правая тропы */
   ways: [string, string] | null;
   phase: Phase;
-  result: { text: string; fx: Fx; item?: string } | null;
+  result: { text: string; fx: Fx; item?: string; weapon?: string } | null;
   ending: string;
   /** номер карточки — чтобы экран знал, что она новая */
   step: number;
@@ -67,7 +73,7 @@ const clone = (s: Run): Run => structuredClone(s);
 
 export function newLife(life: number, seed: number): Run {
   const s: Run = {
-    life, ...FIRST, bag: [], flags: [], used: [], recent: [], place: START, from: null, stay: 3, days: 1, visited: [START],
+    life, ...FIRST, bag: [], weapons: [FIRST_WEAPON], weapon: FIRST_WEAPON, fight: null, flags: [], used: [], recent: [], place: START, from: null, stay: 3, days: 1, visited: [START],
     card: "", ways: null, phase: "card", result: null, ending: "", step: 0, rnd: seed | 0,
   };
   draw(s);
@@ -80,6 +86,7 @@ const fits = (s: Run, c: Card) =>
   (!c.if || s.flags.includes(c.if)) &&
   (!c.ifNot || !s.flags.includes(c.ifNot)) &&
   (!c.needBag || s.bag.length > 0) &&
+  (!c.noWeapon || !s.weapons.includes(c.noWeapon)) &&
   (!c.once || !s.used.includes(c.id));
 
 function draw(s: Run) {
@@ -131,7 +138,7 @@ export const canChoose = (s: Run, c: Choice) => s.coins + (c.fx?.coins || 0) >= 
 export function touches(c: Choice): Stat[] {
   const set = new Set<Stat>();
   for (const o of [c, ...(c.roll || [])]) for (const k of Object.keys(o.fx || {}) as Stat[]) set.add(k);
-  if (c.go === "fight") for (const k of ["health", "stamina", "coins"] as Stat[]) set.add(k);
+  if (c.go === "fight") for (const k of ["health", "coins"] as Stat[]) set.add(k);
   if (c.go === "anomaly") set.add("health");
   if (c.go === "sell-all" || c.go === "sell-best") set.add("coins");
   return [...set];
@@ -158,11 +165,16 @@ function die(s: Run, type: CardType) {
 }
 
 /** показать, что случилось, или сразу перейти к следующей карточке */
-function settle(s: Run, text: string | undefined, fx: Fx, item?: string) {
+function settle(s: Run, text: string | undefined, fx: Fx, item?: string, weapon?: string) {
   const real = apply(s, fx);
   if (item) s.bag.push(item);
+  if (weapon && !s.weapons.includes(weapon)) {
+    s.weapons.push(weapon);
+    // новое оружие сильнее — сразу в руку; поменять можно в инвентаре
+    if (power(weapon) > power(s.weapon)) s.weapon = weapon;
+  }
   if (text) {
-    s.result = { text, fx: real, item };
+    s.result = { text, fx: real, item, weapon };
     s.phase = "result";
   } else if (s.health <= 0) die(s, currentCard(s).type);
   else draw(s);
@@ -195,8 +207,8 @@ export function choose(state: Run, side: Side): Run {
 
   if (c.go === "anomaly") s.phase = "anomaly";
   else if (c.go === "fight") {
-    const r = resolveFight(card, () => roll(s));
-    settle(s, r.text, r.fx);
+    s.fight = newFight(card);
+    s.phase = "fight";
   } else if (c.go === "sell-all") {
     const sum = s.bag.reduce((n, id) => n + worth(id), 0);
     s.bag = [];
@@ -208,10 +220,12 @@ export function choose(state: Run, side: Side): Run {
   } else if (c.roll) {
     let k = roll(s) * c.roll.reduce((n, o) => n + o.w, 0);
     const o = c.roll.find((x) => (k -= x.w) < 0) || c.roll[0];
-    settle(s, o.text, o.fx || {}, o.item);
-  } else settle(s, c.text, c.fx || {}, c.item);
+    settle(s, o.text, o.fx || {}, o.item, o.weapon);
+  } else settle(s, c.text, c.fx || {}, c.item, c.weapon);
   return s;
 }
+
+const power = (id: string) => getWeapon(id).dmg[0] + getWeapon(id).dmg[1];
 
 export const worth = (id: string) => PRICE[getItem(id)?.rarity || 1];
 export const tierOf = (s: Run) => currentCard(s).tier || 1;
@@ -230,6 +244,50 @@ export function finishAnomaly(state: Run, how: "won" | "burst" | "left"): Run {
   } else if (how === "burst") settle(s, "Аномалия хлопнула, и Карлоса отбросило в кусты. Кусты тоже были не рады.", { health: -BURST[tier] });
   else settle(s, "Карлос осторожно вытащил руку. Пальцы на месте, все пять. Или сколько их было.", {});
   return s;
+}
+
+/* ---------- бой ---------- */
+/** следующий удар: чей ход, тот и бьёт */
+export function blow(state: Run): Run {
+  const turn = state.fight?.turn;
+  if (state.phase !== "fight" || (turn !== "hero" && turn !== "enemy")) return state;
+  const s = clone(state);
+  const f = s.fight!;
+  const enemy = currentCard(s);
+  f.n++;
+  if (turn === "hero") {
+    f.last = heroBlow(enemy, getWeapon(s.weapon), () => roll(s));
+    f.hp = Math.max(0, f.hp - f.last.dmg);
+    f.turn = f.hp > 0 ? "enemy" : "won";
+  } else {
+    f.last = enemyBlow(enemy, () => roll(s));
+    s.health = Math.max(0, s.health - f.last.dmg);
+    f.turn = s.health > 0 ? "hero" : "lost";
+  }
+  return s;
+}
+
+/** бой окончен: награда или конец жизни */
+export function finishFight(state: Run): Run {
+  const turn = state.fight?.turn;
+  if (state.phase !== "fight" || (turn !== "won" && turn !== "lost")) return state;
+  const s = clone(state);
+  s.fight = null;
+  const enemy = currentCard(s);
+  if (turn === "lost") {
+    die(s, "enemy");
+    return s;
+  }
+  const d = enemy.drop;
+  const weapon = d && !s.weapons.includes(d.weapon) && roll(s) < d.chance ? d.weapon : undefined;
+  settle(s, weapon ? `${enemy.won} Среди них — ${getWeapon(weapon).name.toLowerCase()}!` : enemy.won || "Карлос победил.", { coins: enemy.loot || 0 }, undefined, weapon);
+  return s;
+}
+
+/** взять оружие в руку; посреди боя — нельзя */
+export function equip(state: Run, id: string): Run {
+  if (state.phase === "fight" || !state.weapons.includes(id) || state.weapon === id) return state;
+  return { ...state, weapon: id };
 }
 
 /** после «что случилось» */
