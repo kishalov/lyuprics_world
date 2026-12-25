@@ -1,0 +1,46 @@
+/* 1000 жизней Карлоса — сохранение в браузере: текущая жизнь (на любой карточке) и рекорды */
+
+import { getCard } from "./cards";
+import type { Run } from "./engine";
+
+const KEY = "lyupriki:karlos";
+/** формат Run поменялся — увеличьте: текущая жизнь начнётся заново, рекорды останутся */
+const VERSION = 1;
+
+export interface KarlosSave {
+  v: number;
+  run: Run | null;
+  /** какая жизнь следующая, если текущей нет */
+  life: number;
+  bestDays: number;
+  /** вещички, которые хоть раз побывали в рюкзаке */
+  found: string[];
+}
+
+export const EMPTY_KARLOS: KarlosSave = { v: VERSION, run: null, life: 1, bestDays: 0, found: [] };
+
+export function loadKarlos(): KarlosSave {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (!raw || typeof raw !== "object") return EMPTY_KARLOS;
+    const s: KarlosSave = { ...EMPTY_KARLOS, ...raw, v: VERSION };
+    // карточку могли убрать или переименовать — тогда жизнь начинается заново
+    const ok = raw.v === VERSION && s.run && (s.run.card === "travel" ? s.run.ways : getCard(s.run.card));
+    return ok ? s : { ...s, run: null, life: s.run?.life || s.life };
+  } catch {
+    return EMPTY_KARLOS;
+  }
+}
+
+export function writeKarlos(s: KarlosSave) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* приватный режим — играем без сохранения */
+  }
+}
+
+/** запомнить ход: рекорд дней и новые вещички */
+export function keep(s: KarlosSave, run: Run): KarlosSave {
+  return { ...s, run, life: run.life, bestDays: Math.max(s.bestDays, run.days), found: [...new Set([...s.found, ...run.bag])] };
+}

@@ -1,0 +1,399 @@
+"use client";
+/* 1000 жизней Карлоса — экран игры: заставка, карточка со свайпом, итоги.
+   Правила — src/karlos/engine.ts, тексты карточек — src/karlos/cards.ts */
+
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { getItem } from "@/game/items";
+import type { Card, CardType, Fx, Side, Stat } from "@/karlos/cards";
+import { canChoose, choose, currentCard, finishAnomaly, LIVES, MAX, newLife, next, tierOf, touches, worth, type Run } from "@/karlos/engine";
+import { getPlace } from "@/karlos/places";
+import { EMPTY_KARLOS, keep, loadKarlos, writeKarlos, type KarlosSave } from "@/karlos/save";
+import ItemGlyph from "../game/ItemGlyph";
+import AnomalyGame from "./AnomalyGame";
+import Art from "./Art";
+import "../game/game.css";
+import "./karlos.css";
+
+const TYPES: Record<CardType, { name: string; color: string }> = {
+  npc: { name: "Персонаж", color: "#f6d55c" },
+  enemy: { name: "Враг", color: "#f0907f" },
+  anomaly: { name: "Аномалия", color: "#c3abee" },
+  path: { name: "Путь", color: "#c0c47c" },
+};
+const STATS: { id: Stat; name: string; color: string; d: string }[] = [
+  { id: "health", name: "Здоровье", color: "#e0604f", d: "M16 28 C4 19 3 12 5 8 C8 3 14 4 16 9 C18 4 24 3 27 8 C29 12 28 19 16 28 Z" },
+  { id: "stamina", name: "Выносливость", color: "#8cbf5a", d: "M8 4 H19 V15 C24 17 29 18 29 23 V28 H5 V21 C8 16 8 10 8 4 Z" },
+  { id: "coins", name: "Монеты", color: "#f6c945", d: "M16 4 A12 12 0 1 1 15.9 4 Z" },
+];
+/** насколько надо сдвинуть карточку, чтобы выбор сработал */
+const SWIPE = 84;
+const FLY_MS = 230;
+
+const seed = () => (Math.random() * 2 ** 31) | 0;
+const forms = (n: number, a: string, b: string, c: string) => {
+  const d = n % 100;
+  if (d > 10 && d < 15) return c;
+  return n % 10 === 1 ? a : n % 10 > 1 && n % 10 < 5 ? b : c;
+};
+const days = (n: number) => `${n} ${forms(n, "день", "дня", "дней")}`;
+const coins = (n: number) => `${n} ${forms(n, "монета", "монеты", "монет")}`;
+
+/** показатель: значок наполняется снизу вверх, как шкала */
+function StatIcon({ stat, value, hint, delta }: { stat: (typeof STATS)[number]; value: number; hint: boolean; delta?: number }) {
+  const full = stat.id === "coins" ? 1 : value / MAX;
+  const clip = `kar-clip-${stat.id}`;
+  return (
+    <div className={`kar-stat${stat.id !== "coins" && value <= 3 ? " low" : ""}`} title={stat.name}>
+      <i className={`kar-dot${hint ? " on" : ""}`} />
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <clipPath id={clip}>
+          <rect className="kar-level" width="32" height="32" style={{ transform: `translateY(${(1 - full) * 26 + (full < 1 ? 2 : 0)}px)` }} />
+        </clipPath>
+        <path d={stat.d} fill="#efe7d8" />
+        <path d={stat.d} fill={stat.color} clipPath={`url(#${clip})`} />
+        <path d={stat.d} fill="none" stroke="#1c1917" strokeWidth="2.6" strokeLinejoin="round" />
+      </svg>
+      <b aria-label={`${stat.name}: ${value}`}>{value}</b>
+      {delta ? <em className={delta > 0 ? "plus" : "minus"}>{delta > 0 ? `+${delta}` : `−${-delta}`}</em> : null}
+    </div>
+  );
+}
+
+function CardFace({ card, run }: { card: Card; run: Run }) {
+  const item = run.phase === "result" && run.result?.item ? getItem(run.result.item) : undefined;
+  if (item)
+    return (
+      <div className="kar-pic kar-found">
+        <ItemGlyph item={item} size={190} />
+      </div>
+    );
+  if (run.ways)
+    return (
+      <div className="kar-pic kar-ways">
+        {run.ways.map((id) => (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <span key={id}><img src={getPlace(id).pic} alt="" draggable={false} /></span>
+        ))}
+      </div>
+    );
+  if (card.pic)
+    return (
+      <div className={`kar-pic ${card.fit || "cover"}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={card.pic} alt="" draggable={false} style={{ objectPosition: card.focus }} />
+      </div>
+    );
+  return <div className="kar-pic">{card.doodle && <Art kind={card.doodle} />}</div>;
+}
+
+export default function KarlosApp() {
+  const [save, setSave] = useState<KarlosSave>(EMPTY_KARLOS);
+  const [ready, setReady] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [bag, setBag] = useState(false);
+  const [ask, setAsk] = useState(false);
+  /** куда сейчас наклонена карточка */
+  const [lean, setLean] = useState<Side | null>(null);
+  const [nope, setNope] = useState(false);
+  const el = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; dx: number; t: number } | null>(null);
+  const busy = useRef(false);
+  const timer = useRef(0);
+  const saveRef = useRef(save);
+  const run = save.run;
+
+  const put = useCallback((s: KarlosSave) => {
+    saveRef.current = s;
+    writeKarlos(s);
+    setSave(s);
+  }, []);
+  const setRun = useCallback((r: Run) => put(keep(saveRef.current, r)), [put]);
+
+  useEffect(() => {
+    saveRef.current = loadKarlos();
+    setSave(saveRef.current);
+    setReady(true);
+    return () => window.clearTimeout(timer.current);
+  }, []);
+
+  // на телефоне игра занимает весь экран — страница под ней не прокручивается
+  useEffect(() => {
+    document.documentElement.classList.toggle("karlos-open", playing);
+    return () => document.documentElement.classList.remove("karlos-open");
+  }, [playing]);
+
+  // на компьютере — чтобы карточка и кнопки сразу были видны целиком
+  useEffect(() => {
+    if (playing) stage.current?.scrollIntoView({ block: "start" });
+  }, [playing]);
+
+  const place = (dx: number, animate: boolean) => {
+    const c = el.current;
+    if (!c) return;
+    c.style.transition = animate ? "transform .23s cubic-bezier(.3,.8,.4,1)" : "none";
+    c.style.transform = dx ? `translate(${dx}px, ${Math.abs(dx) * 0.05}px) rotate(${dx * 0.045}deg)` : "";
+  };
+
+  /** карточка улетает, и ход засчитывается */
+  const go = useCallback(
+    (side: Side) => {
+      const r = saveRef.current.run;
+      if (busy.current || !r || (r.phase !== "card" && r.phase !== "result")) return;
+      if (r.phase === "card" && !canChoose(r, currentCard(r)[side])) {
+        place(0, true);
+        setLean(null);
+        setNope(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setNope(false), 1600);
+        return;
+      }
+      busy.current = true;
+      setNope(false);
+      setLean(side);
+      const c = r.phase === "card" ? currentCard(r)[side] : null;
+      // карточка остаётся на столе, если на ней сейчас покажут, что случилось
+      const after = r.phase === "card" ? choose(r, side) : next(r);
+      const stays = !!c && after.phase === "result";
+      place(stays ? 0 : (side === "left" ? -1 : 1) * Math.max(420, window.innerWidth * 0.7), true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(
+        () => {
+          busy.current = false;
+          setLean(null);
+          setRun(after);
+        },
+        stays ? 120 : FLY_MS,
+      );
+    },
+    [setRun],
+  );
+
+  useEffect(() => {
+    if (!playing) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBag(false);
+      if (bag || ask || e.repeat) return;
+      const side = e.key === "ArrowLeft" ? "left" : e.key === "ArrowRight" ? "right" : null;
+      if (!side) return;
+      e.preventDefault();
+      go(side);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [playing, bag, ask, go]);
+
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (busy.current || drag.current || e.button) return;
+    drag.current = { id: e.pointerId, x: e.clientX, dx: 0, t: e.timeStamp };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    d.dx = e.clientX - d.x;
+    place(d.dx, false);
+    setLean(d.dx < -14 ? "left" : d.dx > 14 ? "right" : null);
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    const fast = Math.abs(d.dx) > 30 && Math.abs(d.dx) / Math.max(1, e.timeStamp - d.t) > 0.5;
+    if (e.type === "pointerup" && (Math.abs(d.dx) > SWIPE || fast)) go(d.dx < 0 ? "left" : "right");
+    else {
+      place(0, true);
+      setLean(null);
+    }
+  };
+  /** наведение на кнопку показывает то же, что начало свайпа */
+  const peek = (side: Side | null) => {
+    if (busy.current || drag.current) return;
+    place(side ? (side === "left" ? -22 : 22) : 0, true);
+    setLean(side);
+  };
+
+  const begin = () => {
+    if (!saveRef.current.run) setRun(newLife(saveRef.current.life, seed()));
+    setPlaying(true);
+  };
+  const again = () => {
+    const r = saveRef.current.run;
+    setRun(newLife(r && r.phase !== "over" ? r.life + 1 : 1, seed()));
+  };
+
+  if (!ready) return <div className="game kar-wait" />;
+
+  /* ---------- заставка ---------- */
+  if (!playing || !run)
+    return (
+      <div className="game">
+        <div className="kar-intro">
+          <div className="kar-fan" aria-hidden="true">
+            <span style={{ background: TYPES.path.color }}><Art kind="camp" /></span>
+            <span style={{ background: TYPES.enemy.color }}><Art kind="thicket" /></span>
+            <span style={{ background: TYPES.anomaly.color }}><Art kind="anomaly" /></span>
+          </div>
+          <div className="kar-intro-text">
+            <h2>{run ? `Жизнь № ${run.life}` : save.life > 1 ? `Впереди жизнь № ${save.life}` : "У Карлоса ровно тысяча жизней"}</h2>
+            <p>
+              Смахивайте карточку влево или вправо: от этого зависит, кому помочь, от кого убежать и куда свернуть. Кончится здоровье — начнётся следующая жизнь. Кончится выносливость — дорога станет отнимать здоровье.
+            </p>
+            {save.bestDays > 1 && (
+              <p className="kar-best">
+                Самая долгая жизнь: {days(save.bestDays)}. Найдено разных вещичек: {save.found.length}.
+              </p>
+            )}
+            <div className="kar-row">
+              <button type="button" className="game-btn primary kar-go" onClick={begin}>
+                {run ? "Продолжить" : "В путь"}
+              </button>
+              {(run || save.life > 1) &&
+                (ask ? (
+                  <>
+                    <button type="button" className="reset-btn danger" onClick={() => { put(EMPTY_KARLOS); setAsk(false); }}>
+                      Стереть все жизни
+                    </button>
+                    <button type="button" className="reset-btn" onClick={() => setAsk(false)}>
+                      Отмена
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="reset-btn" onClick={() => setAsk(true)}>
+                    Начать с первой жизни
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+
+  const card = currentCard(run);
+  const type = TYPES[card.type];
+  const result = run.phase === "result" ? run.result : null;
+  const found = result?.item ? getItem(result.item) : undefined;
+  const hints = lean && run.phase === "card" ? touches(card[lean]) : [];
+  const fx: Fx = result?.fx || {};
+  const ended = run.phase === "dead" || run.phase === "over";
+
+  return (
+    <div className="game">
+      <div className="kar-stage" ref={stage}>
+        <div className="kar-hud">
+          <button type="button" className="kar-ico" onClick={() => { setBag(false); setPlaying(false); }} aria-label="Выйти из игры">
+            <svg viewBox="0 0 24 24"><path d="M6 6 L18 18 M18 6 L6 18" /></svg>
+          </button>
+          <div className="kar-stats">
+            {STATS.map((s) => (
+              <StatIcon key={s.id} stat={s} value={run[s.id]} hint={hints.includes(s.id)} delta={fx[s.id]} />
+            ))}
+          </div>
+          <button type="button" className="kar-ico" onClick={() => setBag((v) => !v)} aria-label={`Рюкзак, вещичек: ${run.bag.length}`} aria-expanded={bag}>
+            <svg viewBox="0 0 24 24"><path d="M5 10 Q5 5 12 5 Q19 5 19 10 V20 H5 Z M9 5 V3 H15 V5 M8 14 H16 V20 M8 14 V20" /></svg>
+            {run.bag.length > 0 && <i>{run.bag.length}</i>}
+          </button>
+        </div>
+
+        <div className="kar-where">
+          <b>{getPlace(run.place).name}</b>
+          <span>день {run.days}</span>
+          <span>жизнь {run.life} из {LIVES}</span>
+        </div>
+
+        {ended ? (
+          <div className="kar-end" role="status">
+            <h2>{run.phase === "over" ? "Тысяча жизней прожита" : `Жизнь № ${run.life} закончилась`}</h2>
+            <p>{run.ending}</p>
+            <ul>
+              <li><b>{run.days}</b> {forms(run.days, "день", "дня", "дней")} в пути</li>
+              <li><b>{run.visited.length}</b> {forms(run.visited.length, "место", "места", "мест")} на карте</li>
+              <li><b>{run.bag.length}</b> {forms(run.bag.length, "вещичка", "вещички", "вещичек")} в рюкзаке</li>
+            </ul>
+            <button type="button" className="game-btn primary kar-go" onClick={again}>
+              {run.phase === "over" ? "Начать с первой" : `Жизнь № ${run.life + 1}`}
+            </button>
+          </div>
+        ) : run.phase === "anomaly" ? (
+          <AnomalyGame key={run.step} tier={tierOf(run)} onEnd={(how) => setRun(finishAnomaly(run, how))} />
+        ) : (
+          <>
+            <div className="kar-text" aria-live="polite">
+              <p key={`${run.step}${run.phase}`}>{result ? result.text : card.text}</p>
+            </div>
+            <div className="kar-table">
+              <div className="kar-card kar-back" aria-hidden="true" />
+              <div
+                key={run.step}
+                ref={el}
+                className="kar-card kar-front"
+                style={{ "--type": type.color } as CSSProperties}
+                onPointerDown={down}
+                onPointerMove={move}
+                onPointerUp={up}
+                onPointerCancel={up}
+              >
+                <CardFace card={card} run={run} />
+                <div className="kar-name">
+                  <b>{found ? found.name : card.name}</b>
+                  <small>{found ? `стоит ${coins(worth(found.id))}` : type.name}</small>
+                </div>
+                {lean && run.phase === "card" && <div className={`kar-lean ${lean}`}>{card[lean].label}</div>}
+              </div>
+              {nope && <div className="kar-nope" role="status">Не хватает монет</div>}
+            </div>
+            {result ? (
+              <div className="kar-btns one">
+                <button type="button" className="game-btn primary" onClick={() => go("right")}>Дальше</button>
+              </div>
+            ) : (
+              <div className="kar-btns">
+                {(["left", "right"] as const).map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    className={`game-btn ${side}${canChoose(run, card[side]) ? "" : " poor"}`}
+                    onClick={() => go(side)}
+                    onPointerEnter={(e) => e.pointerType === "mouse" && peek(side)}
+                    onPointerLeave={(e) => e.pointerType === "mouse" && peek(null)}
+                  >
+                    {side === "left" && <span aria-hidden="true">←</span>}
+                    {card[side].label}
+                    {side === "right" && <span aria-hidden="true">→</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {bag && (
+          <div className="kar-bag" onClick={(e) => e.target === e.currentTarget && setBag(false)}>
+            <div>
+              <h2>Рюкзак</h2>
+              {run.bag.length ? (
+                <ul>
+                  {run.bag.map((id, i) => {
+                    const it = getItem(id);
+                    return it ? (
+                      <li key={`${id}${i}`}>
+                        <ItemGlyph item={it} size={52} />
+                        <b>{it.name}</b>
+                        <span>{coins(worth(id))}</span>
+                      </li>
+                    ) : null;
+                  })}
+                </ul>
+              ) : (
+                <p>Пока пусто. Вещички прячутся в аномалиях.</p>
+              )}
+              {run.flags.includes("parcel") && <p>Пузырёк для Люпи: ждёт на Питучих холмах.</p>}
+              {run.flags.includes("flower") && <p>Перелив для Корешок: она бывает в Питучем лесу и на Рынке.</p>}
+              <button type="button" className="game-btn" onClick={() => setBag(false)}>Закрыть</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
