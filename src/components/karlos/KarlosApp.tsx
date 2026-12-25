@@ -18,6 +18,7 @@ import FightGame from "./FightGame";
 import GearIcon from "./GearIcon";
 import { KarlosAudio, loadVolume, LOUD, writeVolume, type Volume } from "./audio";
 import SoundPanel from "./SoundPanel";
+import { useFullscreen } from "./useFullscreen";
 import Inventory, { type ItemInfo } from "./Inventory";
 import "../game/game.css";
 import "./karlos.css";
@@ -129,6 +130,8 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
   const timer = useRef(0);
   const saveRef = useRef(save);
   const run = save.run;
+  const screen = useFullscreen(stage, playing);
+  const { full, toggle: toggleFull } = screen;
 
   const put = useCallback((s: KarlosSave) => {
     saveRef.current = s;
@@ -235,9 +238,12 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
     if (!playing) return;
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // сначала закрываем окошко, потом — полный экран
+        if (!bag && !mixer && full) void toggleFull();
         setBag(false);
         setMixer(false);
       }
+      if (e.code === "KeyF" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) void toggleFull();
       if (bag || ask || mixer || e.repeat) return;
       const side = e.key === "ArrowLeft" ? "left" : e.key === "ArrowRight" ? "right" : null;
       if (!side) return;
@@ -246,7 +252,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [playing, bag, ask, mixer, go]);
+  }, [playing, bag, ask, mixer, go, full, toggleFull]);
 
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (busy.current || drag.current || e.button) return;
@@ -359,7 +365,7 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
 
   return (
     <div className="game">
-      <div className={`kar-stage${struck?.dmg ? " struck" : ""}`} ref={stage} onPointerDownCapture={() => audio.current?.unlock()} onKeyDownCapture={() => audio.current?.unlock()}>
+      <div key="stage" className={`kar-stage${struck?.dmg ? " struck" : ""}${full ? " full" : ""}`} ref={stage} onPointerDownCapture={() => audio.current?.unlock()} onKeyDownCapture={() => audio.current?.unlock()}>
         <div className="kar-hud">
           <div className="kar-hud-side">
             <button type="button" className="kar-ico" onClick={() => { setBag(false); setMixer(false); setPlaying(false); }} aria-label="Выйти из игры">
@@ -374,10 +380,15 @@ export default function KarlosApp({ info }: { info: ItemInfo }) {
               <StatIcon key={`${s.id}${struck && s.id === "health" ? run.fight?.n : ""}`} stat={s} value={run[s.id]} hint={hints.includes(s.id)} delta={fx[s.id]} />
             ))}
           </div>
-          <button type="button" className="kar-ico" onClick={() => { setMixer(false); openBag(!bag); }} aria-label={`Инвентарь, находок: ${run.bag.length}`} aria-expanded={bag}>
-            <svg viewBox="0 0 24 24"><path d="M5 10 Q5 5 12 5 Q19 5 19 10 V20 H5 Z M9 5 V3 H15 V5 M8 14 H16 V20 M8 14 V20" /></svg>
-            {run.bag.length > 0 && <i>{run.bag.length}</i>}
-          </button>
+          <div className="kar-hud-side end">
+            <button type="button" className={`kar-ico kar-fs${screen.native ? "" : " plain"}`} onClick={() => void toggleFull()} aria-label={full ? "Выйти из полноэкранного режима" : "Во весь экран"} title={full ? "Свернуть (F)" : "Во весь экран (F)"} aria-pressed={full}>
+              <svg viewBox="0 0 24 24"><path d={full ? "M9 4 V9 H4 M15 4 V9 H20 M9 20 V15 H4 M15 20 V15 H20" : "M4 9 V4 H9 M20 9 V4 H15 M4 15 V20 H9 M20 15 V20 H15"} /></svg>
+            </button>
+            <button type="button" className="kar-ico" onClick={() => { setMixer(false); openBag(!bag); }} aria-label={`Инвентарь, находок: ${run.bag.length}`} aria-expanded={bag}>
+              <svg viewBox="0 0 24 24"><path d="M5 10 Q5 5 12 5 Q19 5 19 10 V20 H5 Z M9 5 V3 H15 V5 M8 14 H16 V20 M8 14 V20" /></svg>
+              {run.bag.length > 0 && <i>{run.bag.length}</i>}
+            </button>
+          </div>
         </div>
 
         <div className="kar-where">
