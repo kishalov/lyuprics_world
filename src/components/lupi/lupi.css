@@ -1,0 +1,25 @@
+/* Лаборатория Люпи: заставка и рамка вокруг игры */
+
+.lupi-intro { display: flex; align-items: center; gap: 34px; padding: 26px 34px; background: var(--card); border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); }
+.lupi-intro img { flex: none; display: block; width: min(280px, 36%); height: auto; border: var(--line) solid var(--ink); border-radius: 18px; }
+.lupi-intro h2 { margin: 0 0 10px; font-family: var(--hand); font-weight: 400; font-size: 34px; line-height: 1.05; }
+.lupi-intro p { margin: 0 0 12px; max-width: 48ch; font-size: 16px; line-height: 1.5; }
+.lupi-intro .lupi-note { color: var(--ink2); font-size: 14.5px; }
+.lupi-go, .lupi-bar button { cursor: pointer; color: var(--ink); background: var(--accent2); border: var(--line) solid var(--ink); border-radius: 999px; font-family: var(--hand); }
+.lupi-go { margin-top: 8px; padding: 9px 30px 11px; font-size: 23px; box-shadow: 0 4px 0 var(--ink); }
+.lupi-go:active { translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
+
+.lupi-stage { display: flex; flex-direction: column; scroll-margin-bottom: 18px; width: min(100%, calc((100dvh - 140px) * .62)); min-width: min(100%, 360px); height: max(540px, calc(100dvh - 96px)); margin: 0 auto; overflow: hidden; background: #2b1d22; border: var(--line) solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); }
+.lupi-bar { flex: none; display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; }
+.lupi-bar button { padding: 4px 16px 6px; font-size: 16px; }
+.lupi-stage iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; touch-action: none; }
+
+.lupi-stage.full { position: fixed; inset: 0; z-index: 60; width: 100%; min-width: 0; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+
+/* телефон: игра сразу во весь экран */
+@media (max-width: 700px), (max-height: 500px) {
+  .lupi-intro { flex-direction: column; align-items: stretch; gap: 18px; padding: 18px; }
+  .lupi-intro img { width: min(220px, 60%); margin: 0 auto; }
+  .lupi-go { width: 100%; }
+  .lupi-stage { position: fixed; inset: 0; z-index: 60; width: 100%; min-width: 0; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}
